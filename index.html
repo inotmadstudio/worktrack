@@ -5563,13 +5563,13 @@ console.log('[WorkTrack] FormGuard loaded');
 
         <div class="filter-field">
 
-          <label for="filterType">Pekerjaan</label>
+          <label for="filterType">Tipe</label>
 
           <select id="filterType" class="wt-select">
 
-            <option value="all" ${state.filter.type === 'all' ? 'selected' : ''}>Tim &amp; Pribadi</option>
+            <option value="all" ${state.filter.type === 'all' ? 'selected' : ''}>Semua Tipe</option>
 
-            <option value="Tim" ${state.filter.type === 'Tim' ? 'selected' : ''}>Pekerjaan Tim</option>
+            <option value="Tim" ${state.filter.type === 'Tim' ? 'selected' : ''}>Work Order Tim</option>
 
             <option value="Pribadi" ${state.filter.type === 'Pribadi' ? 'selected' : ''}>Pribadi</option>
 
@@ -5606,6 +5606,8 @@ console.log('[WorkTrack] FormGuard loaded');
       </div>
 
     `;
+
+    renderDashboardOrgFilters(state.dashboard && state.dashboard.monitor);
 
     refreshIcons();
 
@@ -5726,7 +5728,9 @@ console.log('[WorkTrack] FormGuard loaded');
 
     const box = byId('dashOrgFilters');
 
-    if (!box || !monitor) return;
+    if (!box) return;
+
+    monitor = monitor || {};
 
     const units = monitor.units || [];
 
@@ -5736,21 +5740,21 @@ console.log('[WorkTrack] FormGuard loaded');
     const opt = (value, label, selected) =>
       `<option value="${escapeHtml(value)}" ${value === selected ? 'selected' : ''}>${escapeHtml(label)}</option>`;
 
-    box.innerHTML = (units.length ? `
+    box.innerHTML = `
       <div class="filter-field">
         <label for="filterUnit">Unit</label>
         <select id="filterUnit" class="wt-select">
           ${opt('all', 'Semua Unit', state.filter.unit)}
           ${units.map(item => opt(item.id, item.name, state.filter.unit)).join('')}
         </select>
-      </div>` : '') + (divisions.length ? `
+      </div>
       <div class="filter-field">
         <label for="filterDivisi">Divisi</label>
         <select id="filterDivisi" class="wt-select">
           ${opt('all', 'Semua Divisi', state.filter.divisi)}
           ${divisions.map(item => opt(item.id, item.name, state.filter.divisi)).join('')}
         </select>
-      </div>` : '');
+      </div>`;
 
   }
 
