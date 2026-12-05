@@ -4777,7 +4777,10 @@ console.log('[WorkTrack] FormGuard loaded');
     filter: {
       mode: 'monthly',
       year: new Date().getFullYear(),
-      month: new Date().getMonth() + 1
+      month: new Date().getMonth() + 1,
+      type: 'all',
+      unit: 'all',
+      divisi: 'all'
     },
 
     dashboard: null,
@@ -5558,6 +5561,24 @@ console.log('[WorkTrack] FormGuard loaded');
 
         </div>
 
+        <div class="filter-field">
+
+          <label for="filterType">Pekerjaan</label>
+
+          <select id="filterType" class="wt-select">
+
+            <option value="all" ${state.filter.type === 'all' ? 'selected' : ''}>Tim &amp; Pribadi</option>
+
+            <option value="Tim" ${state.filter.type === 'Tim' ? 'selected' : ''}>Pekerjaan Tim</option>
+
+            <option value="Pribadi" ${state.filter.type === 'Pribadi' ? 'selected' : ''}>Pribadi</option>
+
+          </select>
+
+        </div>
+
+        <div id="dashOrgFilters" style="display:contents"></div>
+
         <button class="
           wt-btn
           wt-btn-outline
@@ -5701,7 +5722,42 @@ console.log('[WorkTrack] FormGuard loaded');
      RENDER DASHBOARD DATA
   ======================================== */
 
+  function renderDashboardOrgFilters(monitor) {
+
+    const box = byId('dashOrgFilters');
+
+    if (!box || !monitor) return;
+
+    const units = monitor.units || [];
+
+    const divisions = (monitor.divisions || [])
+      .filter(item => state.filter.unit === 'all' || item.unitId === state.filter.unit);
+
+    const opt = (value, label, selected) =>
+      `<option value="${escapeHtml(value)}" ${value === selected ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+
+    box.innerHTML = (units.length ? `
+      <div class="filter-field">
+        <label for="filterUnit">Unit</label>
+        <select id="filterUnit" class="wt-select">
+          ${opt('all', 'Semua Unit', state.filter.unit)}
+          ${units.map(item => opt(item.id, item.name, state.filter.unit)).join('')}
+        </select>
+      </div>` : '') + (divisions.length ? `
+      <div class="filter-field">
+        <label for="filterDivisi">Divisi</label>
+        <select id="filterDivisi" class="wt-select">
+          ${opt('all', 'Semua Divisi', state.filter.divisi)}
+          ${divisions.map(item => opt(item.id, item.name, state.filter.divisi)).join('')}
+        </select>
+      </div>` : '');
+
+  }
+
+
   function renderDashboardData(data) {
+
+    renderDashboardOrgFilters(data.monitor);
 
     const s = data.summary;
 
@@ -5973,7 +6029,7 @@ console.log('[WorkTrack] FormGuard loaded');
         <div class="work-meta">
 
           <span>
-            ${escapeHtml(item.category)}
+            ${escapeHtml(item.category)}${item.type === 'Tim' ? ' · Tim' + (item.unit ? ' · ' + escapeHtml(item.unit) : '') : ''}
           </span>
 
           ${item.sppd
@@ -6687,6 +6743,36 @@ console.log('[WorkTrack] FormGuard loaded');
         state.filter.year = Number(
           target.value
         );
+
+        loadDashboard();
+
+        break;
+
+      case 'filterType':
+
+        state.filter.type = target.value;
+
+        state.filter.unit = 'all';
+
+        state.filter.divisi = 'all';
+
+        loadDashboard();
+
+        break;
+
+      case 'filterUnit':
+
+        state.filter.unit = target.value;
+
+        state.filter.divisi = 'all';
+
+        loadDashboard();
+
+        break;
+
+      case 'filterDivisi':
+
+        state.filter.divisi = target.value;
 
         loadDashboard();
 
@@ -11005,7 +11091,9 @@ function renderWKPage() {
 
             ${wkOption('all','Semua Kategori',f.category)}
 
-            ${data.categories.map(item =>
+            ${data.categories
+              .filter(item => f.type === 'all' || (f.type === 'Tim' ? !!item.wo : !item.wo))
+              .map(item =>
 
               wkOption(item.id,item.name,f.category)
 
@@ -13121,6 +13209,11 @@ document.addEventListener('change', event => {
 
         if (field === 'unit') {
       wkState.filters.divisi = 'all';
+      renderWKPage();
+    } else if (field === 'type') {
+      // Kategori mengikuti tipe: Tim = kategori tim, Pribadi = kategori pribadi.
+      const cat = (wkState.data.categories || []).find(item => item.id === wkState.filters.category);
+      if (cat && target.value !== 'all' && (target.value === 'Tim') !== !!cat.wo) wkState.filters.category = 'all';
       renderWKPage();
     } else if (field === 'year') {
       wkState.filters.month = 'all';
