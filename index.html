@@ -13387,6 +13387,13 @@ function renderTKPanel(detail) {
       </div>
 
 
+      ${canTask && tmTaskLocked(work) ? `
+        <div class="tk-info">
+          Unggah dokumen WP (PDF) terlebih dahulu. Task pekerjaan
+          Pemeliharaan baru bisa dicentang setelah WP diunggah.
+        </div>
+      ` : ''}
+
       ${!canTask ? `
         <div class="tk-info">
           Mode lihat saja. Checklist dikelola oleh pembuat dan personil tim.
@@ -13588,7 +13595,8 @@ function renderTKCard(task, detail) {
   const closed = work.status === 'Cancelled' ||
     !tmAccess(work).task;
 
-  const planned = work.status === 'Planned';
+  const planned = work.status === 'Planned' ||
+    tmTaskLocked(work);
 
   const index = detail.tasks.findIndex(item =>
 
@@ -15510,7 +15518,9 @@ function tmCardBadges(work) {
       ` : ''}
 
       ${!work.wp && !['Completed', 'Cancelled'].includes(work.status) ? `
-        <span class="wt-badge tm-badge-warn">WP belum ada</span>
+        <span class="wt-badge tm-badge-warn">
+          ${work.wpRule === 'start' ? 'WP wajib, belum ada' : 'WP belum ada'}
+        </span>
       ` : ''}
 
       ${roles.length ? `
@@ -15550,7 +15560,19 @@ function tmDetailSection(detail) {
 
   const done = tasks.length > 0 && tasks.every(item => item.checked);
 
-  const baButton = done ? `
+  const baBlocked = !!w.wpRule && !w.wp;
+
+  const baButton = done && baBlocked ? `
+
+    <div class="tm-box">
+      <h3>Berita Acara</h3>
+      <p class="text-small" style="margin:0;color:var(--on-hold)">
+        Semua task sudah selesai. Berita Acara bisa diunduh setelah
+        dokumen WP (PDF) diunggah.
+      </p>
+    </div>
+
+  ` : done ? `
 
     <div class="tm-box">
 
@@ -15621,6 +15643,8 @@ function tmDetailSection(detail) {
 
       <h3>Dokumen WP (Working Permit)</h3>
 
+      ${tmWpRuleNote(w)}
+
       ${w.wp ? `
         <p class="text-small" style="margin:0">
           <i data-lucide="file-text"></i>
@@ -15672,6 +15696,26 @@ function tmDetailSection(detail) {
     ${baButton}
 
   `;
+
+}
+
+
+function tmWpRuleNote(work) {
+
+  const text = {
+    start: 'Wajib untuk Pemeliharaan: pekerjaan baru bisa dimulai dan task dicentang setelah WP diunggah.',
+    ba: 'Emergency: pekerjaan boleh berjalan, tetapi Berita Acara baru bisa dibuat setelah WP diunggah.'
+  }[work.wpRule] || 'WP opsional untuk kategori ini.';
+
+  return `<small class="text-secondary">${escapeHtml(text)}</small>`;
+
+}
+
+
+/* Pemeliharaan: task belum boleh dicentang sebelum WP diunggah. */
+function tmTaskLocked(work) {
+
+  return !!work && work.wpRule === 'start' && !work.wp;
 
 }
 
