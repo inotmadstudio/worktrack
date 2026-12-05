@@ -5387,6 +5387,20 @@ console.log('[WorkTrack] FormGuard loaded');
     break;
 
 
+    case 'calendar':
+
+    renderCalendarPage();
+
+    break;
+
+
+    case 'history':
+
+    renderHistoryPage();
+
+    break;
+
+
     default:
 
     renderPlaceholder(page);
@@ -21110,6 +21124,650 @@ document.addEventListener('submit', event => {
   orgRun('requestPosition', payload, event.target.querySelector('[type="submit"]'));
 
 });
+</script>
+
+  <style>
+  .cl-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+  .cl-toolbar .filter-field { min-width: 130px; flex: 1; }
+  .cl-toolbar label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px; }
+  .cl-nav { display: flex; align-items: center; gap: 6px; }
+  .cl-nav strong { min-width: 150px; text-align: center; font-size: 16px; }
+  .cl-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .cl-dow { font-size: 11px; font-weight: 700; color: var(--text-secondary); text-align: center; padding: 4px 0; text-transform: uppercase; }
+  .cl-day { min-height: 96px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 4px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; text-align: left; color: inherit; font: inherit; overflow: hidden; }
+  .cl-day.other { opacity: .45; }
+  .cl-day.today { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+  .cl-day.selected { background: var(--primary-soft); }
+  .cl-num { font-size: 12px; font-weight: 700; }
+  .cl-chip { font-size: 11px; line-height: 1.3; padding: 1px 5px; border-radius: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    color: #fff; }
+  .cl-chip.rm { background: var(--reminder); }
+  .cl-chip.rm.done { opacity: .55; text-decoration: line-through; }
+  .cl-chip.cancel { opacity: .5; text-decoration: line-through; }
+  .cl-more { font-size: 11px; color: var(--text-secondary); }
+  .cl-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 10px 0; }
+  .cl-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
+  .cl-agenda { margin-top: 16px; }
+  .cl-item { display: flex; gap: 10px; align-items: center; width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--surface); margin-bottom: 8px; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+  .cl-item:hover { border-color: var(--primary-light); }
+  .cl-bar { width: 4px; align-self: stretch; border-radius: 4px; flex: none; }
+  .cl-item div { flex: 1; min-width: 0; }
+  .cl-item small { display: block; color: var(--text-secondary); }
+  .hs-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .hs-tab { border: 1px solid var(--border); background: var(--surface); color: inherit; border-radius: 999px; padding: 7px 14px; font: inherit; cursor: pointer; }
+  .hs-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .hs-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .hs-stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px; }
+  .hs-stat strong { display: block; font-size: 22px; }
+  .hs-stat span { font-size: 12px; color: var(--text-secondary); }
+  .hs-day { font-size: 12px; font-weight: 700; color: var(--text-secondary); margin: 14px 0 6px; text-transform: uppercase; }
+  .hs-act { display: flex; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); margin-bottom: 6px; }
+  .hs-act .hs-ico { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: none;
+    background: var(--primary-soft); color: var(--primary); }
+  .hs-act .hs-ico.task { background: rgba(37,99,235,.12); color: var(--planned); }
+  .hs-act .hs-ico.reminder { background: rgba(124,58,237,.12); color: var(--reminder); }
+  .hs-act .hs-ico svg { width: 15px; height: 15px; }
+  .hs-act div { flex: 1; min-width: 0; }
+  .hs-act small { color: var(--text-secondary); }
+  .hs-link { background: none; border: 0; padding: 0; color: var(--primary); font: inherit; cursor: pointer; text-align: left; }
+  @media (max-width: 700px) {
+    .cl-day { min-height: 58px; }
+    .cl-chip { font-size: 0; height: 6px; padding: 0; }
+    .cl-more { font-size: 10px; }
+    .cl-nav strong { min-width: 110px; font-size: 14px; }
+  }
+</style>
+
+
+<script>
+
+/* ==========================================
+   KALENDER & RIWAYAT
+========================================== */
+
+const clState = {
+  year: 0,
+  month: 0,
+  type: 'all',
+  unit: 'all',
+  divisi: 'all',
+  selected: '',
+  data: null,
+  requestId: 0
+};
+
+const hsState = {
+  year: new Date().getFullYear(),
+  month: new Date().getMonth() + 1,
+  type: 'all',
+  unit: 'all',
+  divisi: 'all',
+  tab: 'activity',
+  q: '',
+  data: null,
+  requestId: 0
+};
+
+const CL_DOW = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+
+
+function clOpt(value, label, selected) {
+  return `<option value="${escapeHtml(value)}" ${String(value) === String(selected) ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+}
+
+
+function clOrgFields(st, monitor, prefix) {
+
+  monitor = monitor || {};
+
+  const divisions = (monitor.divisions || [])
+    .filter(item => st.unit === 'all' || item.unitId === st.unit);
+
+  return `
+    <div class="filter-field">
+      <label>Tipe</label>
+      <select class="wt-select" data-${prefix}-filter="type">
+        ${clOpt('all', 'Semua Tipe', st.type)}
+        ${clOpt('Tim', 'Work Order Tim', st.type)}
+        ${clOpt('Pribadi', 'Pribadi', st.type)}
+      </select>
+    </div>
+    <div class="filter-field">
+      <label>Unit</label>
+      <select class="wt-select" data-${prefix}-filter="unit">
+        ${clOpt('all', 'Semua Unit', st.unit)}
+        ${(monitor.units || []).map(item => clOpt(item.id, item.name, st.unit)).join('')}
+      </select>
+    </div>
+    <div class="filter-field">
+      <label>Divisi</label>
+      <select class="wt-select" data-${prefix}-filter="divisi">
+        ${clOpt('all', 'Semua Divisi', st.divisi)}
+        ${divisions.map(item => clOpt(item.id, item.name, st.divisi)).join('')}
+      </select>
+    </div>
+  `;
+
+}
+
+
+function clOpenWork(id) {
+
+  wkState.openDetailId = id;
+
+  navigate('works');
+
+}
+
+
+function clDateLabel(value) {
+
+  if (!value) return '—';
+
+  const d = new Date(value + 'T00:00:00');
+
+  return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+}
+
+
+/* ---------- KALENDER ---------- */
+
+function renderCalendarPage() {
+
+  if (!clState.year) {
+    const now = new Date();
+    clState.year = now.getFullYear();
+    clState.month = now.getMonth() + 1;
+  }
+
+  const info = PAGES.calendar;
+
+  byId('mainContent').innerHTML = `
+    ${pageHeader(info.title, info.description, false)}
+    <div class="wt-card" style="margin-bottom:14px">
+      <div class="cl-toolbar">
+        <div class="cl-nav">
+          <button type="button" class="wt-btn wt-btn-outline" data-cl-act="prev" aria-label="Bulan sebelumnya"><i data-lucide="chevron-left"></i></button>
+          <strong id="clTitle">${escapeHtml(MONTHS[clState.month - 1] + ' ' + clState.year)}</strong>
+          <button type="button" class="wt-btn wt-btn-outline" data-cl-act="next" aria-label="Bulan berikutnya"><i data-lucide="chevron-right"></i></button>
+          <button type="button" class="wt-btn wt-btn-outline" data-cl-act="today">Hari ini</button>
+        </div>
+        <div id="clFilters" style="display:contents">${clOrgFields(clState, clState.data && clState.data.monitor, 'cl')}</div>
+      </div>
+      <div class="cl-legend">
+        <span><i style="background:var(--primary)"></i>Pekerjaan (warna kategori)</span>
+        <span><i style="background:var(--reminder)"></i>Reminder</span>
+        <span><i style="background:var(--text-secondary)"></i>Dicoret = dibatalkan / selesai</span>
+      </div>
+      <div id="clBody"><div class="empty-state"><div class="spinner"></div><p>Memuat kalender...</p></div></div>
+    </div>
+    <div id="clAgenda" class="cl-agenda"></div>
+  `;
+
+  refreshIcons();
+
+  loadCalendar();
+
+}
+
+
+async function loadCalendar() {
+
+  const requestId = ++clState.requestId;
+
+  try {
+
+    const data = await callServer('getCalendarData', {
+      year: clState.year, month: clState.month,
+      type: clState.type, unit: clState.unit, divisi: clState.divisi
+    });
+
+    if (state.currentPage !== 'calendar' || requestId !== clState.requestId) return;
+
+    clState.data = data;
+
+    if (!clState.selected || clState.selected.slice(0, 7) !== data.year + '-' + String(data.month).padStart(2, '0')) {
+      clState.selected = data.today.slice(0, 7) === data.year + '-' + String(data.month).padStart(2, '0')
+        ? data.today : '';
+    }
+
+    byId('clFilters').innerHTML = clOrgFields(clState, data.monitor, 'cl');
+
+    renderCalendarGrid();
+
+  } catch (error) {
+
+    if (state.currentPage !== 'calendar' || requestId !== clState.requestId) return;
+
+    byId('clBody').innerHTML = emptyState('alert-circle', 'Gagal memuat kalender', error.message);
+
+    refreshIcons();
+
+  }
+
+}
+
+
+function clItemsOn(day) {
+
+  const data = clState.data;
+
+  if (!data) return [];
+
+  const works = data.events.filter(e => e.start <= day && e.end >= day);
+
+  const reminders = data.reminders.filter(r => r.date === day);
+
+  return { works: works, reminders: reminders };
+
+}
+
+
+function renderCalendarGrid() {
+
+  const data = clState.data;
+
+  const y = data.year, m = data.month;
+
+  const first = new Date(y, m - 1, 1);
+
+  const offset = (first.getDay() + 6) % 7;
+
+  const start = new Date(y, m - 1, 1 - offset);
+
+  const pad = n => String(n).padStart(2, '0');
+
+  const key = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+
+  const cells = [];
+
+  for (let i = 0; i < 42; i++) {
+
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+
+    if (i >= 35 && d.getMonth() !== m - 1) break;
+
+    const k = key(d);
+
+    const items = clItemsOn(k);
+
+    const chips = [
+      ...items.reminders.map(r => `<span class="cl-chip rm ${r.done ? 'done' : ''}">${r.time ? escapeHtml(r.time) + ' ' : ''}${escapeHtml(r.name)}</span>`),
+      ...items.works.map(w => `<span class="cl-chip ${w.status === 'Cancelled' ? 'cancel' : ''}" style="background:${escapeHtml(w.color)}">${escapeHtml(w.name)}</span>`)
+    ];
+
+    cells.push(`
+      <button type="button" class="cl-day ${d.getMonth() !== m - 1 ? 'other' : ''} ${k === data.today ? 'today' : ''} ${k === clState.selected ? 'selected' : ''}"
+        data-cl-day="${k}">
+        <span class="cl-num">${d.getDate()}</span>
+        ${chips.slice(0, 3).join('')}
+        ${chips.length > 3 ? `<span class="cl-more">+${chips.length - 3} lagi</span>` : ''}
+      </button>
+    `);
+
+  }
+
+  byId('clBody').innerHTML = `
+    <div class="cl-grid">
+      ${CL_DOW.map(d => `<div class="cl-dow">${d}</div>`).join('')}
+      ${cells.join('')}
+    </div>
+  `;
+
+  renderCalendarAgenda();
+
+}
+
+
+function renderCalendarAgenda() {
+
+  const box = byId('clAgenda');
+
+  if (!box || !clState.data) return;
+
+  const data = clState.data;
+
+  let title, works, reminders;
+
+  if (clState.selected) {
+
+    const items = clItemsOn(clState.selected);
+
+    title = clDateLabel(clState.selected);
+
+    works = items.works;
+
+    reminders = items.reminders;
+
+  } else {
+
+    title = 'Semua agenda ' + MONTHS[data.month - 1] + ' ' + data.year;
+
+    works = data.events;
+
+    reminders = [];
+
+  }
+
+  const workItems = works.map(w => `
+    <button type="button" class="cl-item" data-cl-work="${escapeHtml(w.id)}">
+      <span class="cl-bar" style="background:${escapeHtml(w.color)}"></span>
+      <div>
+        <strong>${escapeHtml(w.name)}</strong>
+        <small>
+          ${escapeHtml(w.category)}${w.type === 'Tim' ? ' · Tim' : ''}${w.unit ? ' · ' + escapeHtml(w.unit) : ''}${w.divisi ? ' · ' + escapeHtml(w.divisi) : ''}
+        </small>
+        <small>
+          ${w.start === w.end ? wkDisplayDate(w.start) : wkDisplayDate(w.start) + ' – ' + wkDisplayDate(w.end)}
+          ${w.location ? ' · ' + escapeHtml(w.location) : ''}
+          ${w.owner ? ' · ' + escapeHtml(w.owner) : ''}
+        </small>
+      </div>
+      ${wkStatusBadge(w.status)}
+    </button>
+  `).join('');
+
+  const reminderItems = reminders.map(r => `
+    <button type="button" class="cl-item" data-cl-reminder="${escapeHtml(r.id)}">
+      <span class="cl-bar" style="background:var(--reminder)"></span>
+      <div>
+        <strong>${escapeHtml(r.name)}</strong>
+        <small>Reminder${r.time ? ' · jam ' + escapeHtml(r.time) : ''}</small>
+      </div>
+      <span class="wt-badge ${r.done ? 'wt-completed' : 'wt-planned'}">${r.done ? 'Selesai' : 'Jadwal'}</span>
+    </button>
+  `).join('');
+
+  box.innerHTML = `
+    <div class="wt-card">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
+        <h3 style="margin:0">${escapeHtml(title)}</h3>
+        ${clState.selected ? '<button type="button" class="wt-btn wt-btn-outline" data-cl-act="all">Lihat semua bulan ini</button>' : ''}
+      </div>
+      ${reminderItems + workItems || '<p class="text-secondary" style="margin:0">Tidak ada agenda.</p>'}
+    </div>
+  `;
+
+  refreshIcons();
+
+}
+
+
+/* ---------- RIWAYAT ---------- */
+
+function renderHistoryPage() {
+
+  const info = PAGES.history;
+
+  const thisYear = new Date().getFullYear();
+
+  const years = [];
+
+  for (let y = thisYear + 1; y >= Math.min(2020, hsState.year); y--) years.push(y);
+
+  byId('mainContent').innerHTML = `
+    ${pageHeader(info.title, info.description, false)}
+    <div class="wt-card" style="margin-bottom:14px">
+      <div class="cl-toolbar">
+        <div class="filter-field">
+          <label>Tahun</label>
+          <select class="wt-select" data-hs-filter="year">${years.map(y => clOpt(y, y, hsState.year)).join('')}</select>
+        </div>
+        <div class="filter-field">
+          <label>Bulan</label>
+          <select class="wt-select" data-hs-filter="month">
+            ${clOpt(0, 'Semua Bulan', hsState.month)}
+            ${MONTHS.map((name, i) => clOpt(i + 1, name, hsState.month)).join('')}
+          </select>
+        </div>
+        <div id="hsFilters" style="display:contents">${clOrgFields(hsState, hsState.data && hsState.data.monitor, 'hs')}</div>
+      </div>
+      <input class="wt-input" id="hsSearch" type="search" placeholder="Cari pekerjaan, aktivitas atau nama..." value="${escapeHtml(hsState.q)}">
+    </div>
+    <div id="hsBody"><div class="wt-card empty-state"><div class="spinner"></div><p>Memuat riwayat...</p></div></div>
+  `;
+
+  refreshIcons();
+
+  loadHistory();
+
+}
+
+
+async function loadHistory() {
+
+  const requestId = ++hsState.requestId;
+
+  try {
+
+    const data = await callServer('getHistoryData', {
+      year: hsState.year, month: hsState.month,
+      type: hsState.type, unit: hsState.unit, divisi: hsState.divisi
+    });
+
+    if (state.currentPage !== 'history' || requestId !== hsState.requestId) return;
+
+    hsState.data = data;
+
+    byId('hsFilters').innerHTML = clOrgFields(hsState, data.monitor, 'hs');
+
+    renderHistoryBody();
+
+  } catch (error) {
+
+    if (state.currentPage !== 'history' || requestId !== hsState.requestId) return;
+
+    byId('hsBody').innerHTML = `<div class="wt-card">${emptyState('alert-circle', 'Gagal memuat riwayat', error.message)}</div>`;
+
+    refreshIcons();
+
+  }
+
+}
+
+
+function hsMatch(text) {
+
+  const q = hsState.q.trim().toLowerCase();
+
+  return !q || String(text).toLowerCase().indexOf(q) > -1;
+
+}
+
+
+function renderHistoryBody() {
+
+  const data = hsState.data;
+
+  const box = byId('hsBody');
+
+  if (!data || !box) return;
+
+  const s = data.summary;
+
+  const activity = data.activity.filter(a =>
+    hsMatch([a.label, a.description, a.workName, a.task, a.user].join(' ')));
+
+  const archive = data.archive.filter(w =>
+    hsMatch([w.name, w.category, w.location, w.unit, w.divisi, w.owner].join(' ')));
+
+  let list = '';
+
+  if (hsState.tab === 'activity') {
+
+    let lastDay = '';
+
+    list = activity.map(a => {
+
+      const head = a.day !== lastDay ? `<div class="hs-day">${escapeHtml(clDateLabel(a.day))}</div>` : '';
+
+      lastDay = a.day;
+
+      const icon = a.group === 'reminder' ? 'bell-ring' : a.group === 'task' ? 'list-checks' : 'briefcase-business';
+
+      return head + `
+        <div class="hs-act">
+          <span class="hs-ico ${a.group}"><i data-lucide="${icon}"></i></span>
+          <div>
+            <strong>${escapeHtml(a.label)}</strong>
+            ${a.workId ? ` · <button type="button" class="hs-link" data-cl-work="${escapeHtml(a.workId)}">${escapeHtml(a.workName)}</button>${a.workType === 'Tim' ? ' <small>(Tim)</small>' : ''}` : ''}
+            <div class="text-small">${escapeHtml(a.description)}${a.task ? ' — ' + escapeHtml(a.task) : ''}</div>
+            <small>${escapeHtml(a.at)}${a.user ? ' · ' + escapeHtml(a.user) : ''}${a.actual && a.actual !== a.day ? ' · tanggal aktual ' + escapeHtml(wkDisplayDate(a.actual)) : ''}</small>
+          </div>
+        </div>
+      `;
+
+    }).join('') || emptyState('history', 'Belum ada aktivitas', 'Tidak ada aktivitas pada periode dan filter ini.');
+
+    if (s.activity > s.shown) {
+      list += `<p class="text-small text-secondary">Menampilkan ${s.shown} dari ${s.activity} aktivitas terbaru. Persempit periode untuk melihat lebih lama.</p>`;
+    }
+
+  } else {
+
+    list = archive.map(w => `
+      <button type="button" class="cl-item" data-cl-work="${escapeHtml(w.id)}">
+        <span class="cl-bar" style="background:${escapeHtml(w.color)}"></span>
+        <div>
+          <strong>${escapeHtml(w.name)}</strong>
+          <small>${escapeHtml(w.category)}${w.type === 'Tim' ? ' · Tim' : ''}${w.unit ? ' · ' + escapeHtml(w.unit) : ''}${w.divisi ? ' · ' + escapeHtml(w.divisi) : ''}${w.owner ? ' · ' + escapeHtml(w.owner) : ''}</small>
+          <small>${escapeHtml(wkDisplayDate(w.start))} – ${escapeHtml(wkDisplayDate(w.finish))}${w.duration !== '' ? ' · ' + escapeHtml(w.duration) + ' hari' : ''} · Task ${escapeHtml(w.tasks)}${w.sppd ? ' · SPPD' : ''}</small>
+        </div>
+        ${wkStatusBadge(w.status)}
+      </button>
+    `).join('') || emptyState('archive', 'Belum ada arsip', 'Tidak ada pekerjaan selesai / dibatalkan pada periode ini.');
+
+  }
+
+  box.innerHTML = `
+    <div class="hs-stats">
+      <div class="hs-stat"><strong>${s.completed}</strong><span>Pekerjaan selesai</span></div>
+      <div class="hs-stat"><strong>${s.cancelled}</strong><span>Dibatalkan</span></div>
+      <div class="hs-stat"><strong>${s.activity}</strong><span>Aktivitas tercatat</span></div>
+    </div>
+    <div class="hs-tabs">
+      <button type="button" class="hs-tab ${hsState.tab === 'activity' ? 'active' : ''}" data-hs-tab="activity">Aktivitas</button>
+      <button type="button" class="hs-tab ${hsState.tab === 'archive' ? 'active' : ''}" data-hs-tab="archive">Arsip Pekerjaan</button>
+    </div>
+    <div class="wt-card">${list}</div>
+  `;
+
+  refreshIcons();
+
+}
+
+
+/* ---------- EVENTS ---------- */
+
+document.addEventListener('click', event => {
+
+  if (!['calendar', 'history'].includes(state.currentPage)) return;
+
+  const work = event.target.closest('[data-cl-work]');
+
+  if (work) { clOpenWork(work.dataset.clWork); return; }
+
+  if (event.target.closest('[data-cl-reminder]')) { navigate('reminders'); return; }
+
+  const day = event.target.closest('[data-cl-day]');
+
+  if (day) {
+    clState.selected = day.dataset.clDay;
+    const ym = clState.data.year + '-' + String(clState.data.month).padStart(2, '0');
+    if (clState.selected.slice(0, 7) !== ym) {
+      clState.year = Number(clState.selected.slice(0, 4));
+      clState.month = Number(clState.selected.slice(5, 7));
+      byId('clTitle').textContent = MONTHS[clState.month - 1] + ' ' + clState.year;
+      loadCalendar();
+    } else {
+      renderCalendarGrid();
+    }
+    return;
+  }
+
+  const tab = event.target.closest('[data-hs-tab]');
+
+  if (tab) { hsState.tab = tab.dataset.hsTab; renderHistoryBody(); return; }
+
+  const act = event.target.closest('[data-cl-act]');
+
+  if (!act) return;
+
+  const action = act.dataset.clAct;
+
+  if (action === 'all') { clState.selected = ''; renderCalendarGrid(); return; }
+
+  if (action === 'today') {
+    const now = new Date();
+    clState.year = now.getFullYear();
+    clState.month = now.getMonth() + 1;
+    clState.selected = '';
+  } else {
+    const d = new Date(clState.year, clState.month - 1 + (action === 'next' ? 1 : -1), 1);
+    clState.year = d.getFullYear();
+    clState.month = d.getMonth() + 1;
+    clState.selected = '';
+  }
+
+  byId('clTitle').textContent = MONTHS[clState.month - 1] + ' ' + clState.year;
+
+  byId('clBody').innerHTML = '<div class="empty-state"><div class="spinner"></div><p>Memuat kalender...</p></div>';
+
+  loadCalendar();
+
+});
+
+
+document.addEventListener('change', event => {
+
+  const target = event.target;
+
+  if (state.currentPage === 'calendar' && target.dataset.clFilter) {
+
+    const field = target.dataset.clFilter;
+
+    clState[field] = target.value;
+
+    if (field === 'type') { clState.unit = 'all'; clState.divisi = 'all'; }
+
+    if (field === 'unit') clState.divisi = 'all';
+
+    loadCalendar();
+
+    return;
+
+  }
+
+  if (state.currentPage === 'history' && target.dataset.hsFilter) {
+
+    const field = target.dataset.hsFilter;
+
+    hsState[field] = field === 'year' || field === 'month' ? Number(target.value) : target.value;
+
+    if (field === 'type') { hsState.unit = 'all'; hsState.divisi = 'all'; }
+
+    if (field === 'unit') hsState.divisi = 'all';
+
+    loadHistory();
+
+  }
+
+});
+
+
+document.addEventListener('input', event => {
+
+  if (state.currentPage !== 'history' || event.target.id !== 'hsSearch') return;
+
+  hsState.q = event.target.value;
+
+  renderHistoryBody();
+
+});
+
 </script>
 
 
