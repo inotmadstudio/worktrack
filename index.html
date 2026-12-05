@@ -4562,6 +4562,15 @@
 
           </button>
 
+                    <button class="icon-button"
+            data-page="organization"
+            aria-label="Organisasi"
+            title="Organisasi & Persetujuan">
+
+            <i data-lucide="network"></i>
+
+          </button>
+
           <button class="icon-button"
             data-page="notifications"
             aria-label="Notifikasi">
@@ -4850,6 +4859,13 @@ console.log('[WorkTrack] FormGuard loaded');
       icon: 'shield-check',
       description:
         'Kelola PIN dan akses pengguna.'
+    },
+
+        organization: {
+      title: 'Organisasi',
+      icon: 'network',
+      description:
+        'Jabatan, persetujuan dan struktur organisasi.'
     },
 
     notifications: {
@@ -5153,7 +5169,9 @@ console.log('[WorkTrack] FormGuard loaded');
 
     if (typeof tmSetUnread === 'function') {
 
-      tmSetUnread(user.unread);
+            tmSetUnread(user.unread);
+
+      if (typeof orgSetBadge === 'function') orgSetBadge(user.approvals || 0);
 
       tmStartPolling();
 
@@ -5352,9 +5370,16 @@ console.log('[WorkTrack] FormGuard loaded');
     break;
 
 
-    case 'notifications':
+        case 'notifications':
 
     renderNotificationsPage();
+
+    break;
+
+
+    case 'organization':
+
+    renderOrgPage();
 
     break;
 
@@ -6997,13 +7022,11 @@ function renderUMProfile() {
 
         <button class="wt-btn wt-btn-outline"
 
-          data-um="change-position"
-
-          data-id="${escapeHtml(user.id)}">
+          data-page="organization">
 
           <i data-lucide="briefcase-business"></i>
 
-          Ubah Jabatan
+          Ajukan / Ubah Jabatan
 
         </button>
 
@@ -7051,6 +7074,10 @@ function renderUMProfile() {
 
         ${quickMenuButton(
           'notifications', 'bell', 'Notifikasi'
+        )}
+
+        ${quickMenuButton(
+          'organization', 'network', 'Organisasi'
         )}
 
       </div>
@@ -7392,8 +7419,9 @@ function renderUMTimeline(userId) {
 
       ${histories.map(item => {
 
-        const active =
+                const approved = !item.status || item.status === 'Disetujui';
 
+        const active = approved &&
           item.start <= umState.data.today &&
 
           (
@@ -7420,10 +7448,9 @@ function renderUMTimeline(userId) {
 
             </div>
 
-            <div class="text-small text-secondary">
-
-              ${escapeHtml(item.unit)}
-
+                        <div class="text-small text-secondary">
+              ${escapeHtml([item.company, item.unit, item.divisi].filter(Boolean).join(' · '))}
+              ${item.role ? ' · Role: ' + escapeHtml(item.role) : ''}
             </div>
 
             <div class="um-timeline-period">
@@ -7438,15 +7465,13 @@ function renderUMTimeline(userId) {
 
             </div>
 
-            ${active
-
+                        ${active
               ? `<span class="um-status active">
-
                   Jabatan Aktif
-
                 </span>`
-
-              : ''}
+              : !approved
+                ? `<span class="um-status">${item.status === 'Menunggu' ? '⏳ Menunggu persetujuan' : escapeHtml(item.status)}</span>`
+                : ''}
 
             ${item.note
 
@@ -9049,8 +9074,12 @@ function renderMDItem(type, item) {
               </span>
             ` : ''}
 
-            ${item.wo ? `
-              <span class="md-badge-shared">Work Order · semua akun</span>
+            ${item.wo && item.approval === 'Menunggu' ? `
+              <span class="md-badge-shared" style="background:rgba(234,88,12,.14);color:#C2410C">⏳ Kategori Tim · menunggu persetujuan</span>
+            ` : item.wo && item.approval === 'Ditolak' ? `
+              <span class="md-badge-shared" style="background:rgba(220,38,38,.14);color:#B91C1C">Kategori Tim · ditolak</span>
+            ` : item.wo ? `
+              <span class="md-badge-shared">Kategori Pekerjaan Tim</span>
             ` : item.shared && type !== 'location' ? `
               <span class="md-badge-shared">Bersama</span>
             ` : ''}
@@ -9382,21 +9411,27 @@ ${escapeHtml(item.description)}</textarea>
 
       </label>
 
-      ${!id && mdState.data && mdState.data.isAdmin ? `
+      ${!id ? `
 
         <label class="md-checkbox">
 
           <input type="checkbox" name="wo">
 
-          Kategori Work Order tim (berlaku untuk semua akun)
+          Kategori Pekerjaan Tim (berlaku untuk perusahaan)
 
         </label>
+
+        <p class="text-small text-secondary">
+          Kategori Pekerjaan Tim perlu persetujuan Administrator Perusahaan.
+          Tanpa centang = kategori pribadi, bebas Anda kelola sendiri.
+        </p>
 
       ` : ''}
 
       ${item.wo ? `
         <p class="text-small text-secondary">
-          Kategori Work Order tim, berlaku untuk semua akun.
+          Kategori Pekerjaan Tim. Perubahan hanya oleh Administrator Perusahaan
+          ${item.approval === 'Menunggu' ? '(masih menunggu persetujuan)' : ''}.
         </p>
       ` : ''}
 
@@ -10601,9 +10636,13 @@ const wkState = {
 
     year: 'all',
 
-    month: 'all',
+        month: 'all',
 
-    type: 'all'
+    type: 'all',
+
+    unit: 'all',
+
+    divisi: 'all'
 
   },
 
@@ -10928,11 +10967,32 @@ function renderWKPage() {
 
             ${wkOption('Tim','Work Order Tim',f.type)}
 
-            ${wkOption('Pribadi','Pribadi',f.type)}
+                        ${wkOption('Pribadi','Pribadi',f.type)}
 
           </select>
 
         </div>
+
+
+        ${(data.orgUnits || []).length > 1 || (data.orgDivisions || []).length > 1 ? `
+        <div>
+          <label>Unit</label>
+          <select class="wt-select" data-wk-filter="unit">
+            ${wkOption('all','Semua Unit',f.unit)}
+            ${(data.orgUnits || []).map(u => wkOption(u.id, u.name, f.unit)).join('')}
+          </select>
+        </div>
+
+        <div>
+          <label>Divisi</label>
+          <select class="wt-select" data-wk-filter="divisi">
+            ${wkOption('all','Semua Divisi',f.divisi)}
+            ${(data.orgDivisions || [])
+              .filter(x => f.unit === 'all' || x.unitId === f.unit)
+              .map(x => wkOption(x.id, x.name, f.divisi)).join('')}
+          </select>
+        </div>
+        ` : ''}
 
 
         <div>
@@ -11153,10 +11213,14 @@ function wkFilteredWorks() {
     }
 
 
-    if (
+        if (
       f.type !== 'all' &&
       (work.type || 'Pribadi') !== f.type
     ) return false;
+
+    if (f.unit && f.unit !== 'all' && work.unitId !== f.unit) return false;
+
+    if (f.divisi && f.divisi !== 'all' && work.divisiId !== f.divisi) return false;
 
     if (
       f.status !== 'all' &&
@@ -13055,10 +13119,11 @@ document.addEventListener('change', event => {
     wkState.filters[field] = target.value;
 
 
-    if (field === 'year') {
-
+        if (field === 'unit') {
+      wkState.filters.divisi = 'all';
+      renderWKPage();
+    } else if (field === 'year') {
       wkState.filters.month = 'all';
-
       renderWKPage();
 
     } else {
@@ -13408,7 +13473,7 @@ function renderTKPanel(detail) {
   const cancelled = work.status === 'Cancelled';
 
   // Pembuat & anggota tim dapat mengelola task;
-  // MULTG hanya melihat.
+  // Manager/rekan satu unit hanya melihat.
   const onHold = work.status === 'On Hold';
 
   const canTask = tmAccess(work).task && !onHold;
@@ -15301,7 +15366,9 @@ function tmMemberRow(role, member, removable) {
 
           ${users.map(user => wkOption(
             user.id,
-            user.name + (user.position ? ' · ' + user.position : ''),
+            user.name + (user.position ? ' · ' + user.position : '') +
+              (user.unit ? ' · ' + user.unit : '') +
+              (user.otherUnit ? ' (unit lain, perlu persetujuan Manager)' : ''),
             userId
           )).join('')}
 
@@ -15545,7 +15612,7 @@ function tmFilterCategories(form) {
   if (sppd && team && !sppd.disabled) sppd.checked = false;
 
   const wo = new Set(
-    wkState.data.categories.filter(item => item.wo).map(item => item.id)
+    wkState.data.categories.filter(item => item.wo && (!item.approval || item.approval === 'Disetujui')).map(item => item.id)
   );
 
   Array.from(select.options).forEach(option => {
@@ -15700,9 +15767,12 @@ function tmDetailSection(detail) {
       <ul class="tm-team-list">
         ${team.map(item => `
           <li>
-            <span>
+            <span style="${item.approval === 'Menunggu' ? 'color:var(--text-secondary);font-style:italic' : item.approval === 'Ditolak' ? 'text-decoration:line-through;color:var(--text-secondary)' : ''}">
+              ${item.approval === 'Menunggu' ? '<span title="Menunggu persetujuan Manager unit asal">⏳</span>' : ''}
               ${escapeHtml(item.name)}
               ${item.manual ? '<small>(manual)</small>' : ''}
+              ${item.approval === 'Menunggu' ? '<small>(menunggu persetujuan Manager unit asal)</small>' : ''}
+              ${item.approval === 'Ditolak' ? '<small>(ditolak)</small>' : ''}
             </span>
             <small>
               ${escapeHtml(item.roleLabel)}${item.sppd ? ' · SPPD' : ''}
@@ -15770,6 +15840,8 @@ function tmDetailSection(detail) {
     ${baButton}
 
     ${tmMySppdBox(w)}
+
+    ${tmWaBox(w)}
 
   `;
 
@@ -16782,6 +16854,105 @@ document.addEventListener('change', async event => {
     input.disabled = false;
 
   }
+
+});
+
+
+/* ==========================================
+   KIRIM RINGKASAN WO KE WHATSAPP (opsional)
+   Membuka WhatsApp dengan pesan terisi; tanpa biaya/API.
+========================================== */
+
+function tmWaBox(work) {
+
+  if (work.type !== 'Tim' || ['Cancelled', 'Completed'].indexOf(work.status) > -1) return '';
+
+  return `
+    <div class="tm-box">
+      <h3>Kirim ke WhatsApp</h3>
+      <small class="text-secondary">Opsional. Isi nomor WA tujuan, lalu kirim ringkasan Work Order.</small>
+      <div class="tm-actions">
+        <input class="wt-input" type="tel" inputmode="tel" maxlength="20"
+          placeholder="08xxxxxxxxxx" data-tm-wa-number="${escapeHtml(work.id)}" style="flex:1;min-width:160px">
+        <button type="button" class="wt-btn wt-btn-outline" data-tm-act="wa-send" data-id="${escapeHtml(work.id)}">
+          <i data-lucide="send"></i> Kirim
+        </button>
+      </div>
+    </div>
+  `;
+
+}
+
+
+function tmWaNumber(value) {
+
+  let digits = String(value || '').replace(/\D/g, '');
+
+  if (digits.indexOf('0') === 0) digits = '62' + digits.slice(1);
+
+  if (digits.indexOf('8') === 0) digits = '62' + digits;
+
+  return /^\d{9,15}$/.test(digits) ? digits : '';
+
+}
+
+
+function tmWaText(detail) {
+
+  const w = detail.work;
+
+  const date = w.plannedDate || w.startDate || '';
+
+  const team = (w.team || []).filter(m => m.approval !== 'Ditolak');
+
+  const lines = [
+    '*Work Order: ' + w.name + '*',
+    w.category ? 'Kategori: ' + w.category : '',
+    w.outage ? 'Kondisi: ' + w.outage : '',
+    date ? 'Tanggal: ' + wkDisplayDate(date) : '',
+    w.location ? 'Lokasi: ' + w.location : '',
+    'Status: ' + w.status,
+    w.description ? 'Uraian: ' + w.description : '',
+    team.length ? '' : '',
+    team.length ? 'Personil:' : '',
+    ...team.map(m => '- ' + m.name + ' (' + m.roleLabel + ')'),
+    w.hoCount ? 'Helper (HO): ' + w.hoCount + ' orang' : '',
+    (detail.tasks || []).length ? '' : '',
+    (detail.tasks || []).length ? 'Task:' : '',
+    ...(detail.tasks || []).filter(t => !t.system).map((t, i) => (i + 1) + '. ' + t.name),
+    '',
+    '_Dikirim dari ' + ((typeof BRAND_NAME !== 'undefined' && BRAND_NAME) || 'WorkTrack') + '_'
+  ];
+
+  return lines.filter((line, i, all) => line !== '' || (all[i - 1] !== '' && i > 0)).join('\n').trim();
+
+}
+
+
+document.addEventListener('click', event => {
+
+  const button = event.target.closest('[data-tm-act="wa-send"]');
+
+  if (!button) return;
+
+  const id = button.dataset.id;
+
+  const input = Array.from(document.querySelectorAll('[data-tm-wa-number]'))
+    .find(el => el.dataset.tmWaNumber === id);
+
+  const number = tmWaNumber(input ? input.value : '');
+
+  if (!number) {
+    showToast('Isi nomor WhatsApp yang valid, mis. 0812xxxxxxx.', 'error');
+    if (input) input.focus();
+    return;
+  }
+
+  const detail = wkState.detail;
+
+  if (!detail || detail.work.id !== id) return;
+
+  window.open('https://wa.me/' + number + '?text=' + encodeURIComponent(tmWaText(detail)), '_blank', 'noopener');
 
 });
 </script>
@@ -19062,7 +19233,7 @@ document.addEventListener('submit', async event => {
 
 </script>
 
-  <script>
+    <script>
 
 /* ==========================================
    WORKTRACK - LOGIN, DAFTAR & AKUN AKSES
@@ -19110,6 +19281,33 @@ function showAuthScreen(mode, message, type) {
 function hideAuthScreen() {
 
   byId('authScreen').hidden = true;
+
+}
+
+
+/* Daftar perusahaan untuk pendaftaran. */
+async function acLoadCompanies() {
+
+  try {
+
+    const list = await callAuth('authListCompanies');
+
+    const box = byId('authCompanyBox');
+
+    const select = byId('authCompany');
+
+    if (!box || !select || !list || !list.length) return;
+
+    select.innerHTML = '<option value="">Pilih perusahaan</option>' +
+      list.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('');
+
+    if (list.length === 1) select.value = list[0].id;
+
+    box.hidden = false;
+
+  } catch (error) {
+    // pendaftaran tetap bisa dilanjutkan; server memvalidasi
+  }
 
 }
 
@@ -19166,9 +19364,15 @@ function renderAuthForm(message, type, email) {
       ${login ? '' : `
         <div>
           <label class="wt-label" for="authName">Nama Lengkap</label>
-          <input class="wt-input" id="authName" name="name"
+                    <input class="wt-input" id="authName" name="name"
             autocomplete="name" maxlength="150" required
             placeholder="Nama Anda">
+        </div>
+
+        <div id="authCompanyBox" hidden>
+          <label class="wt-label" for="authCompany">Perusahaan / Organisasi</label>
+          <select class="wt-input" id="authCompany" name="companyId"></select>
+          <small class="text-secondary">Akses disetujui Administrator perusahaan yang dipilih.</small>
         </div>
       `}
 
@@ -19218,7 +19422,9 @@ function renderAuthForm(message, type, email) {
     ? byId('authPin')
     : byId('authEmail');
 
-  setTimeout(() => focusTarget && focusTarget.focus(), 50);
+    setTimeout(() => focusTarget && focusTarget.focus(), 50);
+
+  if (!login) acLoadCompanies();
 
 }
 
@@ -19542,7 +19748,8 @@ async function submitAuthForm(form) {
 
       result = await callAuth('authRegister', {
         email: email,
-        name: String(data.name || '').trim(),
+                name: String(data.name || '').trim(),
+        companyId: String(data.companyId || ''),
         pin: pin
       });
 
@@ -19741,13 +19948,26 @@ function drawAccessUsers(data) {
 
     } else if (user.status === 'Active') {
 
-      actions += button('reset-pin', user.id, 'Reset PIN', '');
+      const protectedSuper = user.isSuper && !data.isSuper;
 
-      if (!self) {
+      if (!protectedSuper) actions += button('reset-pin', user.id, 'Reset PIN', '');
 
-        actions += user.role === 'Admin'
-          ? button('make-user', user.id, 'Jadikan User', '')
-          : button('make-admin', user.id, 'Jadikan Admin', '');
+      if (!self && !user.isSuper) {
+
+        // Admin Perusahaan hanya diberikan oleh Super Administrator.
+        if (data.isSuper) {
+          actions += user.role === 'Admin'
+            ? button('make-user', user.id, 'Cabut Admin', '')
+            : button('make-admin', user.id, 'Jadikan Admin Perusahaan', '');
+        }
+
+        if (user.role !== 'Admin' || data.isSuper) {
+          actions += user.role === 'Admin Unit'
+            ? button('make-user', user.id, 'Cabut Admin Unit', '')
+            : user.role !== 'Admin'
+              ? button('make-unit-admin', user.id, 'Jadikan Admin Unit', '')
+              : '';
+        }
 
         actions += button('block', user.id, 'Blokir', 'ac-danger');
 
@@ -19781,8 +20001,11 @@ function drawAccessUsers(data) {
             ${escapeHtml(labels[user.status] || user.status)}
           </span>
 
-          ${user.role === 'Admin'
-            ? '<span class="ac-pill admin">Admin</span>' : ''}
+          ${user.adminLevel && user.adminLevel !== 'User'
+            ? `<span class="ac-pill admin">${escapeHtml({'Super Admin':'Super Admin','Admin':'Admin Perusahaan','Admin Unit':'Admin Unit'}[user.adminLevel] || user.adminLevel)}</span>` : ''}
+
+          ${data.isSuper && user.companyName
+            ? `<small>${escapeHtml(user.companyName)}</small>` : ''}
 
           ${user.locked
             ? '<span class="ac-pill Blocked">Terkunci sementara</span>' : ''}
@@ -20179,6 +20402,598 @@ document.addEventListener('input', event => {
 
 });
 
+</script>
+
+  <style>
+  .org-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+  .org-tab { border: 1px solid var(--border); background: var(--surface); color: inherit;
+    border-radius: 999px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+  .org-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .org-tab .org-count { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px;
+    border-radius: 999px; background: #DC2626; color: #fff; font-size: 11px; text-align: center; }
+  .org-grid { display: grid; gap: 16px; }
+  .org-list { display: grid; gap: 10px; }
+  .org-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px;
+    display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .org-item small { display: block; color: var(--text-secondary); }
+  .org-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .org-form { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .org-form .org-full { grid-column: 1 / -1; }
+  .org-tree { display: grid; gap: 12px; }
+  .org-company { border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+  .org-unit { margin: 10px 0 0 14px; padding-left: 12px; border-left: 3px solid var(--border); }
+  .org-divisi { margin: 6px 0 0 14px; color: var(--text-secondary); }
+  .org-inline { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .org-inline .wt-input { flex: 1; min-width: 160px; }
+  .org-status { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+  .org-status.Menunggu { background: rgba(234, 88, 12, .14); color: #C2410C; }
+  .org-status.Disetujui { background: rgba(22, 163, 74, .14); color: #15803D; }
+  .org-status.Ditolak { background: rgba(220, 38, 38, .14); color: #B91C1C; }
+  .org-nav-badge { position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: 999px; background: #DC2626; color: #fff; font-size: 10px; line-height: 16px; text-align: center; }
+  @media (max-width: 760px) { .org-form { grid-template-columns: 1fr; } }
+</style>
+
+<script>
+/* ==========================================
+   ORGANISASI: JABATAN, PERSETUJUAN, STRUKTUR
+========================================== */
+
+const orgState = { tab: 'jabatan', data: null, approvals: null, loading: false };
+
+
+async function renderOrgPage() {
+
+  byId('mainContent').innerHTML = `
+    ${pageHeader('Organisasi', 'Jabatan, persetujuan, serta struktur Perusahaan, Unit dan Divisi.', false)}
+    <div id="orgBody"><div class="wt-card"><p class="text-secondary" style="margin:0">Memuat...</p></div></div>
+  `;
+
+  try {
+
+    const [data, approvals] = await Promise.all([
+      callServer('getOrgData'),
+      callServer('getApprovals')
+    ]);
+
+    // Ganti akun: mulai lagi dari tab awal.
+    if (orgState.userId !== data.me.id) {
+      orgState.userId = data.me.id;
+      orgState.tab = 'jabatan';
+      orgState.visited = false;
+    }
+
+    orgState.data = data;
+    orgState.approvals = approvals;
+
+    if (state.user) {
+      state.user.approvals = approvals.total;
+      orgSetBadge(approvals.total);
+    }
+
+    if (orgState.tab === 'jabatan' && approvals.total && !orgState.visited) {
+      orgState.tab = 'approval';
+    }
+
+    orgState.visited = true;
+
+    orgRender();
+
+  } catch (error) {
+
+    byId('orgBody').innerHTML = `<div class="wt-card"><p style="margin:0;color:#DC2626">${escapeHtml(error.message)}</p></div>`;
+
+  }
+
+}
+
+
+function orgSetBadge(count) {
+
+  document.querySelectorAll('[data-page="organization"]').forEach(button => {
+    let badge = button.querySelector('.org-nav-badge');
+    if (!count) { if (badge) badge.remove(); return; }
+    if (!badge) {
+      badge = document.createElement('span');
+      badge.className = 'org-nav-badge';
+      button.style.position = 'relative';
+      button.appendChild(badge);
+    }
+    badge.textContent = count > 99 ? '99+' : String(count);
+  });
+
+}
+
+
+function orgName(list, id) {
+
+  const item = (list || []).find(x => x.id === id);
+
+  return item ? item.name : '';
+
+}
+
+
+function orgRender() {
+
+  const d = orgState.data;
+
+  const a = orgState.approvals;
+
+  const canStructure = d.me.isSuper || d.companies.some(c => c.rename) || d.units.some(u => u.rename);
+
+  const tabs = [
+    ['jabatan', 'Jabatan Saya', 0],
+    ['approval', 'Persetujuan', a.total],
+    ['struktur', 'Struktur', 0]
+  ].filter(t => t[0] !== 'struktur' || canStructure || true);
+
+  byId('orgBody').innerHTML = `
+    <div class="org-tabs">
+      ${tabs.map(t => `
+        <button type="button" class="org-tab${orgState.tab === t[0] ? ' active' : ''}" data-org="tab" data-tab="${t[0]}">
+          ${escapeHtml(t[1])}${t[2] ? `<span class="org-count">${t[2]}</span>` : ''}
+        </button>`).join('')}
+    </div>
+    ${orgState.tab === 'approval' ? orgApprovalView() : orgState.tab === 'struktur' ? orgStructureView() : orgPositionView()}
+  `;
+
+  refreshIcons();
+
+}
+
+
+/* ---------- JABATAN SAYA ---------- */
+
+function orgPositionView() {
+
+  const d = orgState.data;
+
+  const me = d.me;
+
+  const roleLabel = (d.roles.find(r => r.value === me.role) || {}).label || 'Staff';
+
+  const companyId = me.companyId || (d.companies[0] || {}).id || '';
+
+  const mine = d.requests.filter(r => r.mine);
+
+  return `
+    <div class="org-grid">
+      <section class="wt-card">
+        <h3 style="margin-top:0">Jabatan Saat Ini</h3>
+        ${me.unitId ? `
+          <p style="margin:0">
+            <strong>${escapeHtml(orgName(d.units, me.unitId))}</strong>
+            ${me.divisiId ? ' · ' + escapeHtml(orgName(d.divisions, me.divisiId)) : ' · Level Unit'}
+          </p>
+          <small class="text-secondary">${escapeHtml(orgName(d.companies, me.companyId))} · Role: ${escapeHtml(roleLabel)} · Akses: ${escapeHtml(me.adminLevel)}</small>
+        ` : `<p class="text-secondary" style="margin:0">Belum ada jabatan yang disetujui. Ajukan jabatan di bawah.</p>`}
+      </section>
+
+      <section class="wt-card">
+        <h3 style="margin-top:0">Ajukan Jabatan</h3>
+        <p class="text-secondary text-small" style="margin-top:0">
+          Pilih perusahaan, unit dan divisi. Tanggal mulai boleh mundur (backdate) untuk mengisi riwayat pekerjaan.
+          Jabatan lama tetap tersimpan, dan jabatan sebelumnya tetap berlaku sampai pengajuan disetujui Administrator yang menentukan role Anda.
+        </p>
+        <form class="org-form" id="orgRequestForm">
+          <div>
+            <label class="wt-label" for="orgCompany">Perusahaan</label>
+            <select class="wt-input" id="orgCompany" name="companyId" required>
+              ${d.companies.filter(c => c.active).map(c => `<option value="${escapeHtml(c.id)}" ${c.id === companyId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="wt-label" for="orgUnit">Unit</label>
+            <select class="wt-input" id="orgUnit" name="unitId" required>${orgUnitOptions(companyId, me.unitId)}</select>
+          </div>
+          <div>
+            <label class="wt-label" for="orgDivisi">Divisi</label>
+            <select class="wt-input" id="orgDivisi" name="divisiId">${orgDivisiOptions(me.unitId || orgFirstUnit(companyId), me.divisiId)}</select>
+          </div>
+          <div>
+            <label class="wt-label" for="orgStart">Tanggal Mulai Jabatan</label>
+            <input type="date" class="wt-input" id="orgStart" name="start" required>
+          </div>
+          <div class="org-full">
+            <label class="wt-label" for="orgName">Nama Jabatan</label>
+            <input class="wt-input" id="orgName" name="name" maxlength="150" required placeholder="mis. Leader Pemeliharaan Proteksi">
+          </div>
+          <div class="org-full">
+            <label class="wt-label" for="orgNote">Catatan (opsional)</label>
+            <input class="wt-input" id="orgNote" name="note" maxlength="500">
+          </div>
+          <div class="org-full">
+            <button type="submit" class="wt-btn wt-btn-primary"><i data-lucide="send"></i> Kirim Pengajuan</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="wt-card">
+        <h3 style="margin-top:0">Pengajuan Saya</h3>
+        ${mine.length ? `<div class="org-list">${mine.map(r => `
+          <div class="org-item">
+            <div>
+              <strong>${escapeHtml(r.name)}</strong>
+              <small>${escapeHtml(r.companyName)} · ${escapeHtml(r.unitName)}${r.divisiName ? ' · ' + escapeHtml(r.divisiName) : ''} · mulai ${escapeHtml(r.start)}</small>
+            </div>
+            <div class="org-actions">
+              <span class="org-status ${escapeHtml(r.status)}">${escapeHtml(r.status)}</span>
+              ${r.status === 'Menunggu' ? `<button type="button" class="wt-btn wt-btn-outline" data-org="cancel" data-id="${escapeHtml(r.id)}">Batalkan</button>` : ''}
+            </div>
+          </div>`).join('')}</div>` : '<p class="text-secondary" style="margin:0">Tidak ada pengajuan yang menunggu.</p>'}
+      </section>
+    </div>
+  `;
+
+}
+
+
+function orgFirstUnit(companyId) {
+
+  const unit = orgState.data.units.find(u => u.companyId === companyId && u.active);
+
+  return unit ? unit.id : '';
+
+}
+
+
+function orgUnitOptions(companyId, selected) {
+
+  const units = orgState.data.units.filter(u => u.companyId === companyId && u.active);
+
+  if (!units.length) return '<option value="">Belum ada unit</option>';
+
+  return units.map(u => `<option value="${escapeHtml(u.id)}" ${u.id === selected ? 'selected' : ''}>${escapeHtml(u.name)}</option>`).join('');
+
+}
+
+
+function orgDivisiOptions(unitId, selected) {
+
+  const divisions = orgState.data.divisions.filter(x => x.unitId === unitId && x.active);
+
+  return '<option value="">— Level Unit (Manager / Staff Manager) —</option>' +
+    divisions.map(x => `<option value="${escapeHtml(x.id)}" ${x.id === selected ? 'selected' : ''}>${escapeHtml(x.name)}</option>`).join('');
+
+}
+
+
+/* ---------- PERSETUJUAN ---------- */
+
+function orgApprovalView() {
+
+  const a = orgState.approvals;
+
+  const roles = orgState.data.roles;
+
+  if (!a.total) {
+    return `<div class="wt-card">${emptyState('check-check', 'Tidak ada yang perlu disetujui', 'Pengajuan jabatan, personil lintas unit, dan kategori tim akan muncul di sini.')}</div>`;
+  }
+
+  return `
+    <div class="org-grid">
+      ${a.positions.length ? `
+        <section class="wt-card">
+          <h3 style="margin-top:0">Pengajuan Jabatan</h3>
+          <div class="org-list">${a.positions.map(r => `
+            <div class="org-item">
+              <div>
+                <strong>${escapeHtml(r.userName)} — ${escapeHtml(r.name)}</strong>
+                <small>${escapeHtml(r.unitName)}${r.divisiName ? ' · ' + escapeHtml(r.divisiName) : ' · Level Unit'} · mulai ${escapeHtml(r.start)}${r.note ? ' · ' + escapeHtml(r.note) : ''}</small>
+              </div>
+              <div class="org-actions">
+                <select class="wt-input" data-org-role="${escapeHtml(r.id)}" aria-label="Role">
+                  ${roles.map(x => `<option value="${x.value}" ${x.value === 'STAFF' ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}
+                </select>
+                <button type="button" class="wt-btn wt-btn-primary" data-org="pos-approve" data-id="${escapeHtml(r.id)}">Setujui</button>
+                <button type="button" class="wt-btn wt-btn-outline" data-org="pos-reject" data-id="${escapeHtml(r.id)}">Tolak</button>
+              </div>
+            </div>`).join('')}</div>
+        </section>` : ''}
+
+      ${a.members.length ? `
+        <section class="wt-card">
+          <h3 style="margin-top:0">Personil Lintas Unit</h3>
+          <div class="org-list">${a.members.map(m => `
+            <div class="org-item">
+              <div>
+                <strong>${escapeHtml(m.name)} · ${escapeHtml(m.role)}</strong>
+                <small>Work Order "${escapeHtml(m.workName)}"${m.workUnit ? ' · ' + escapeHtml(m.workUnit) : ''}</small>
+              </div>
+              <div class="org-actions">
+                <button type="button" class="wt-btn wt-btn-primary" data-org="mem-approve" data-work="${escapeHtml(m.workId)}" data-user="${escapeHtml(m.userId)}">Setujui</button>
+                <button type="button" class="wt-btn wt-btn-outline" data-org="mem-reject" data-work="${escapeHtml(m.workId)}" data-user="${escapeHtml(m.userId)}">Tolak</button>
+              </div>
+            </div>`).join('')}</div>
+        </section>` : ''}
+
+      ${a.categories.length ? `
+        <section class="wt-card">
+          <h3 style="margin-top:0">Kategori Pekerjaan Tim</h3>
+          <div class="org-list">${a.categories.map(c => `
+            <div class="org-item">
+              <div>
+                <strong>${escapeHtml(c.name)}</strong>
+                <small>Diajukan ${escapeHtml(c.by)}${c.description ? ' · ' + escapeHtml(c.description) : ''}</small>
+              </div>
+              <div class="org-actions">
+                <button type="button" class="wt-btn wt-btn-primary" data-org="cat-approve" data-id="${escapeHtml(c.id)}">Setujui</button>
+                <button type="button" class="wt-btn wt-btn-outline" data-org="cat-reject" data-id="${escapeHtml(c.id)}">Tolak</button>
+              </div>
+            </div>`).join('')}</div>
+        </section>` : ''}
+    </div>
+  `;
+
+}
+
+
+/* ---------- STRUKTUR ---------- */
+
+function orgStructureView() {
+
+  const d = orgState.data;
+
+  const companies = d.me.isSuper
+    ? d.companies
+    : d.companies.filter(c => c.id === d.me.companyId);
+
+  return `
+    <div class="org-grid">
+      ${d.me.isSuper ? `
+        <section class="wt-card">
+          <h3 style="margin-top:0">Tambah Perusahaan</h3>
+          <div class="org-inline">
+            <input class="wt-input" id="orgNewCompany" maxlength="120" placeholder="Nama perusahaan / organisasi">
+            <button type="button" class="wt-btn wt-btn-primary" data-org="company-add">Tambah</button>
+          </div>
+        </section>` : ''}
+      <section class="wt-card">
+        <h3 style="margin-top:0">Struktur Organisasi</h3>
+        <p class="text-secondary text-small" style="margin-top:0">
+          Perusahaan → Unit (Manager & Staff Manager) → Divisi (Leader & Staff Divisi). Antar perusahaan tidak saling melihat data.
+        </p>
+        <div class="org-tree">
+          ${companies.map(c => orgCompanyBlock(c)).join('') || '<p class="text-secondary">Belum ada perusahaan.</p>'}
+        </div>
+      </section>
+    </div>
+  `;
+
+}
+
+
+function orgCompanyBlock(c) {
+
+  const d = orgState.data;
+
+  const units = d.units.filter(u => u.companyId === c.id);
+
+  return `
+    <div class="org-company">
+      <div class="org-item" style="border:0;padding:0">
+        <div>
+          <strong><i data-lucide="building-2"></i> ${escapeHtml(c.name)}</strong>
+          ${c.active ? '' : '<small>Nonaktif</small>'}
+        </div>
+        <div class="org-actions">
+          ${c.rename ? `<button type="button" class="wt-btn wt-btn-outline" data-org="rename" data-kind="company" data-id="${escapeHtml(c.id)}">Ganti Nama</button>` : ''}
+          ${c.manage ? `<button type="button" class="wt-btn wt-btn-outline" data-org="toggle" data-kind="company" data-id="${escapeHtml(c.id)}">${c.active ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''}
+        </div>
+      </div>
+      ${units.map(u => `
+        <div class="org-unit">
+          <div class="org-item" style="border:0;padding:4px 0">
+            <div><strong>${escapeHtml(u.name)}</strong>${u.active ? '' : ' <small>Nonaktif</small>'}</div>
+            <div class="org-actions">
+              ${u.rename ? `<button type="button" class="wt-btn wt-btn-outline" data-org="rename" data-kind="unit" data-id="${escapeHtml(u.id)}">Ganti Nama</button>` : ''}
+              ${u.manage ? `<button type="button" class="wt-btn wt-btn-outline" data-org="toggle" data-kind="unit" data-id="${escapeHtml(u.id)}">${u.active ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''}
+            </div>
+          </div>
+          ${d.divisions.filter(x => x.unitId === u.id).map(x => `
+            <div class="org-divisi">
+              • ${escapeHtml(x.name)}${x.active ? '' : ' (nonaktif)'}
+              ${x.manage ? `<button type="button" class="wt-btn wt-btn-outline" style="padding:2px 8px;margin-left:6px" data-org="rename" data-kind="divisi" data-id="${escapeHtml(x.id)}">Ganti Nama</button>` : ''}
+            </div>`).join('')}
+          ${u.manage ? `
+            <div class="org-inline">
+              <input class="wt-input" data-org-new-divisi="${escapeHtml(u.id)}" maxlength="120" placeholder="Divisi baru di ${escapeHtml(u.name)}">
+              <button type="button" class="wt-btn wt-btn-outline" data-org="divisi-add" data-id="${escapeHtml(u.id)}">Tambah Divisi</button>
+            </div>` : ''}
+        </div>`).join('')}
+      ${c.rename ? `
+        <div class="org-inline">
+          <input class="wt-input" data-org-new-unit="${escapeHtml(c.id)}" maxlength="120" placeholder="Unit baru">
+          <button type="button" class="wt-btn wt-btn-outline" data-org="unit-add" data-id="${escapeHtml(c.id)}">Tambah Unit</button>
+        </div>` : ''}
+    </div>
+  `;
+
+}
+
+
+/* ---------- AKSI ---------- */
+
+async function orgRun(fn, payload, button) {
+
+  if (orgState.loading) return;
+
+  orgState.loading = true;
+
+  if (button) button.disabled = true;
+
+  try {
+
+    const result = await callServer(fn, payload);
+
+    showToast(result.message || 'Tersimpan.');
+
+    await renderOrgPage();
+
+  } catch (error) {
+
+    showToast(error.message, 'error');
+
+    if (button) button.disabled = false;
+
+  } finally {
+
+    orgState.loading = false;
+
+  }
+
+}
+
+
+document.addEventListener('click', event => {
+
+  if (state.currentPage !== 'organization') return;
+
+  const button = event.target.closest('[data-org]');
+
+  if (!button || button.disabled) return;
+
+  const action = button.dataset.org;
+
+  const id = button.dataset.id || '';
+
+  const d = orgState.data;
+
+  switch (action) {
+
+    case 'tab':
+      orgState.tab = button.dataset.tab;
+      orgRender();
+      break;
+
+    case 'cancel':
+      orgRun('cancelPositionRequest', { id }, button);
+      break;
+
+    case 'pos-approve':
+    case 'pos-reject': {
+      const role = orgFind('orgRole', id);
+      orgRun('decidePosition', { id, approve: action === 'pos-approve', role: role ? role.value : 'STAFF' }, button);
+      break;
+    }
+
+    case 'mem-approve':
+    case 'mem-reject':
+      orgRun('decideTeamMember', { workId: button.dataset.work, userId: button.dataset.user, approve: action === 'mem-approve' }, button);
+      break;
+
+    case 'cat-approve':
+    case 'cat-reject':
+      orgRun('decideCategory', { id, approve: action === 'cat-approve' }, button);
+      break;
+
+    case 'company-add':
+      orgRun('saveCompany', { name: byId('orgNewCompany').value }, button);
+      break;
+
+    case 'unit-add': {
+      const input = orgFind('orgNewUnit', id);
+      orgRun('saveUnit', { companyId: id, name: input ? input.value : '' }, button);
+      break;
+    }
+
+    case 'divisi-add': {
+      const input = orgFind('orgNewDivisi', id);
+      orgRun('saveDivisi', { unitId: id, name: input ? input.value : '' }, button);
+      break;
+    }
+
+    case 'rename':
+    case 'toggle': {
+      const kind = button.dataset.kind;
+      const list = kind === 'company' ? d.companies : kind === 'unit' ? d.units : d.divisions;
+      const item = list.find(x => x.id === id);
+      if (!item) return;
+      const fn = kind === 'company' ? 'saveCompany' : kind === 'unit' ? 'saveUnit' : 'saveDivisi';
+      if (action === 'toggle') {
+        orgRun(fn, { id, name: item.name, active: !item.active }, button);
+        return;
+      }
+      orgRenameForm(button, kind, item, fn);
+      break;
+    }
+
+  }
+
+});
+
+
+function orgFind(key, id) {
+
+  const attr = 'data-' + key.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
+
+  return Array.from(document.querySelectorAll('[' + attr + ']'))
+    .find(el => el.dataset[key] === id) || null;
+
+}
+
+
+/* Ganti nama langsung di tempat (tanpa dialog browser). */
+function orgRenameForm(button, kind, item, fn) {
+
+  const holder = button.closest('.org-item') || button.parentElement;
+
+  if (holder.querySelector('.org-rename')) return;
+
+  const box = document.createElement('div');
+
+  box.className = 'org-inline org-rename';
+
+  box.style.flexBasis = '100%';
+
+  box.innerHTML = `
+    <input class="wt-input" maxlength="120" value="${escapeHtml(item.name)}" aria-label="Nama baru">
+    <button type="button" class="wt-btn wt-btn-primary">Simpan</button>
+  `;
+
+  holder.appendChild(box);
+
+  const input = box.querySelector('input');
+
+  input.focus();
+
+  box.querySelector('button').addEventListener('click', event => {
+    orgRun(fn, { id: item.id, name: input.value, active: item.active }, event.currentTarget);
+  });
+
+}
+
+
+document.addEventListener('change', event => {
+
+  if (state.currentPage !== 'organization') return;
+
+  const target = event.target;
+
+  if (target.id === 'orgCompany') {
+    byId('orgUnit').innerHTML = orgUnitOptions(target.value, '');
+    byId('orgDivisi').innerHTML = orgDivisiOptions(byId('orgUnit').value, '');
+  }
+
+  if (target.id === 'orgUnit') {
+    byId('orgDivisi').innerHTML = orgDivisiOptions(target.value, '');
+  }
+
+});
+
+
+document.addEventListener('submit', event => {
+
+  if (event.target.id !== 'orgRequestForm') return;
+
+  event.preventDefault();
+
+  const payload = Object.fromEntries(new FormData(event.target).entries());
+
+  orgRun('requestPosition', payload, event.target.querySelector('[type="submit"]'));
+
+});
 </script>
 
 
