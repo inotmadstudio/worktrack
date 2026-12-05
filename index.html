@@ -5013,7 +5013,187 @@ console.log('[WorkTrack] FormGuard loaded');
    * Semua data aplikasi lewat api() dengan token sesi.
    * Bila sesi habis, pengguna diarahkan ke halaman login.
    */
+  /*
+   * CACHE DATA HALAMAN
+   * Data halaman disimpan di memori. Saat pindah menu,
+   * halaman langsung tampil dari cache lalu diperbarui
+   * diam-diam di latar belakang. Setelah aksi (simpan,
+   * hapus, dll.) cache ditandai usang.
+   */
+  const API_CACHE_FNS = [
+    'getDashboardData', 'getWorkManagementData', 'getReminderData',
+    'getMasterData', 'getUserManagementData', 'getOrgData', 'getApprovals',
+    'getCalendarData', 'getHistoryData', 'getAccessData', 'getMySppd'
+  ];
+
+  const API_CACHE_FRESH_MS = 60 * 1000;
+
+  const apiCache = new Map();
+
+  const apiInflight = new Map();
+
+  let apiCacheOwner = null;
+
+  let apiMutation = { page: '', at: 0 };
+
+
+  function apiCacheReset_() {
+
+    const token = getSessionToken();
+
+    if (apiCacheOwner !== token) {
+      apiCache.clear();
+      apiInflight.clear();
+      apiCacheOwner = token;
+    }
+
+  }
+
+
+  function apiClone_(data) {
+
+    return data == null ? data : JSON.parse(JSON.stringify(data));
+
+  }
+
+
+  function apiFetch_(key, functionName, args) {
+
+    if (apiInflight.has(key)) return apiInflight.get(key);
+
+    const owner = apiCacheOwner;
+
+    const promise = callServerRaw_(functionName, args)
+      .then(data => {
+        if (owner === apiCacheOwner) {
+          apiCache.set(key, { data: data, text: JSON.stringify(data), at: Date.now(), dirty: false });
+        }
+        return data;
+      })
+      .finally(() => apiInflight.delete(key));
+
+    apiInflight.set(key, promise);
+
+    return promise;
+
+  }
+
+
+  /* Perbarui di latar belakang; tampilkan ulang bila datanya berubah. */
+  function apiRefresh_(key, functionName, args, page) {
+
+    const before = apiCache.get(key);
+
+    const beforeText = before ? before.text : '';
+
+    apiFetch_(key, functionName, args)
+      .then(() => {
+        const after = apiCache.get(key);
+        if (!after || after.text === beforeText || !page) return;
+        rerenderCurrentPage_(page);
+      })
+      .catch(() => {});
+
+  }
+
+
+  function rerenderCurrentPage_(page) {
+
+    if (state.currentPage !== page) return;
+
+    const overlay = byId('modalOverlay');
+
+    if (overlay && !overlay.hidden) return;
+
+    const active = document.activeElement;
+
+    if (active && byId('mainContent').contains(active) &&
+        /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) && active.type !== 'button') return;
+
+    const y = window.scrollY;
+
+    renderPage_(page, false);
+
+    refreshIcons();
+
+    [60, 400].forEach(ms => setTimeout(() => {
+      if (state.currentPage === page) window.scrollTo(0, y);
+    }, ms));
+
+  }
+
+
+  /* Muat data menu lain di latar belakang setelah aplikasi terbuka. */
+  async function prefetchPages_() {
+
+    const now = new Date();
+
+    const period = { year: now.getFullYear(), month: now.getMonth() + 1, type: 'all', unit: 'all', divisi: 'all' };
+
+    const jobs = [
+      ['getWorkManagementData', []],
+      ['getReminderData', []],
+      ['getCalendarData', [period]],
+      ['getHistoryData', [{ ...period }]],
+      ['getMasterData', []],
+      ['getOrgData', []]
+    ];
+
+    for (const [fn, args] of jobs) {
+
+      if (!getSessionToken()) return;
+
+      const key = fn + '|' + JSON.stringify(args);
+
+      if (apiCache.has(key)) continue;
+
+      try { await apiFetch_(key, fn, args); } catch (error) { /* abaikan */ }
+
+    }
+
+  }
+
+
   async function callServer(functionName, ...args) {
+
+    apiCacheReset_();
+
+    if (!API_CACHE_FNS.includes(functionName)) {
+
+      const result = await callServerRaw_(functionName, args);
+
+      // Aksi berhasil: semua data halaman dianggap usang.
+      apiCache.forEach(entry => { entry.dirty = true; });
+
+      apiMutation = { page: state.currentPage, at: Date.now() };
+
+      return result;
+
+    }
+
+    const key = functionName + '|' + JSON.stringify(args);
+
+    const entry = apiCache.get(key);
+
+    const reloadAfterAction = apiMutation.page === state.currentPage &&
+      Date.now() - apiMutation.at < 15000;
+
+    if (entry && !(entry.dirty && reloadAfterAction)) {
+
+      if (entry.dirty || Date.now() - entry.at > API_CACHE_FRESH_MS) {
+        apiRefresh_(key, functionName, args, state.currentPage);
+      }
+
+      return apiClone_(entry.data);
+
+    }
+
+    return apiClone_(await apiFetch_(key, functionName, args));
+
+  }
+
+
+  async function callServerRaw_(functionName, args) {
 
     try {
 
@@ -5115,6 +5295,8 @@ console.log('[WorkTrack] FormGuard loaded');
       byId('app').hidden = false;
 
       navigate('dashboard');
+
+      setTimeout(prefetchPages_, 2500);
 
     } catch (error) {
 
@@ -5315,6 +5497,13 @@ console.log('[WorkTrack] FormGuard loaded');
     closeModal();
 
     window.scrollTo(0, 0);
+
+    renderPage_(page, openWorkForm);
+
+  }
+
+
+  function renderPage_(page, openWorkForm) {
 
     switch (page) {
 
