@@ -16475,7 +16475,19 @@ async function tmPollUnread() {
 
   try {
 
-    const result = await callServer('getNotifications');
+        const result = await callServer('getNotifications');
+
+    // Pengingat baru yang belum pernah terlihat: tampilkan toast.
+    const seen = tmState.seenNotif;
+
+    tmState.seenNotif = new Set(result.items.map(item => item.id));
+
+    if (seen) {
+      result.items
+        .filter(item => !item.read && item.type === 'Reminder' && !seen.has(item.id))
+        .slice(0, 3)
+        .forEach(item => showToast('🔔 ' + item.title));
+    }
 
     tmState.notifications = result;
 
@@ -16570,7 +16582,8 @@ function tmRenderNotifications() {
             class="tm-notif ${item.read ? '' : 'unread'}"
             data-tm-act="notif-open"
             data-id="${escapeHtml(item.id)}"
-            data-work="${escapeHtml(item.workId || '')}">
+            data-work="${escapeHtml(item.workId || '')}"
+            data-type="${escapeHtml(item.type || '')}">
             <i data-lucide="${item.read ? 'bell' : 'bell-dot'}"></i>
             <div>
               <strong>${escapeHtml(item.title)}</strong>
@@ -16582,7 +16595,7 @@ function tmRenderNotifications() {
       </div>
     ` : emptyState(
       'bell', 'Belum ada notifikasi',
-      'Anda akan diberi tahu saat ditunjuk ke Work Order tim.'
+      'Anda akan diberi tahu saat ditunjuk ke Work Order tim atau saat jam reminder tiba.'
     )}
 
   `;
@@ -16617,7 +16630,11 @@ async function tmOpenNotification(button) {
 
     wkState.openDetailId = workId;
 
-    navigate('works');
+        navigate('works');
+
+  } else if (button.dataset.type === 'Reminder') {
+
+    navigate('reminders');
 
   } else {
 
@@ -18348,6 +18365,8 @@ function openRMForm(id = '') {
             ).join('')}
 
           </select>
+
+          <small class="text-secondary">Saat jam reminder tiba, pengingat otomatis masuk ke lonceng notifikasi aplikasi.</small>
 
         </div>
 
