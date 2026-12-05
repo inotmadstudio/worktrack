@@ -2490,6 +2490,17 @@
 
   }
 
+  .md-badge-shared {
+    display: inline-flex;
+    margin-left: 6px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--primary-soft);
+    color: var(--primary-dark);
+    font-size: 10px;
+    font-weight: 600;
+  }
+
 </style>
 
 
@@ -4417,8 +4428,7 @@
       <nav class="sidebar-menu">
 
         <button class="nav-item"
-          data-page="master"
-          data-admin-only>
+          data-page="master">
           <i data-lucide="database"></i>
           Master Data
         </button>
@@ -5141,6 +5151,14 @@ console.log('[WorkTrack] FormGuard loaded');
     byId('headerAvatar').textContent =
       initials(user.name);
 
+    if (typeof tmSetUnread === 'function') {
+
+      tmSetUnread(user.unread);
+
+      tmStartPolling();
+
+    }
+
     const date = new Date(
       response.serverDate + 'T12:00:00+07:00'
     );
@@ -5330,6 +5348,13 @@ console.log('[WorkTrack] FormGuard loaded');
     case 'access':
 
     renderAccessPage();
+
+    break;
+
+
+    case 'notifications':
+
+    renderNotificationsPage();
 
     break;
 
@@ -7222,6 +7247,8 @@ function renderUMPositions() {
 
                 <small>
                   ${escapeHtml(item.unit)}
+                  ${item.levelLabel
+                    ? ' · ' + escapeHtml(item.levelLabel) : ''}
                 </small>
 
                 <span class="um-status
@@ -7768,9 +7795,13 @@ function openUMPositionForm(id = '') {
 
     unit: '',
 
+    level: 'STAFF',
+
     active: true
 
   };
+
+  const levels = umState.data.levels || [];
 
   openUMModal(
 
@@ -7825,6 +7856,31 @@ function openUMPositionForm(id = '') {
           placeholder="Contoh: ULTG Purwokerto"
 
           value="${escapeHtml(position.unit)}">
+
+      </div>
+
+      <div>
+
+        <label class="wt-label">
+
+          Level Jabatan
+
+        </label>
+
+        <select class="wt-select" name="level">
+
+          ${levels.map(item => `
+            <option value="${escapeHtml(item.value)}"
+              ${item.value === position.level ? 'selected' : ''}>
+              ${escapeHtml(item.label)}
+            </option>
+          `).join('')}
+
+        </select>
+
+        <p class="text-small text-secondary">
+          TL Pemeliharaan bisa membuat Work Order tim.
+        </p>
 
       </div>
 
@@ -8704,12 +8760,10 @@ function renderMDPage() {
 
 
         <button class="wt-btn wt-btn-primary
-
           md-add-button"
-
           data-md="add"
-
-          data-type="${mdState.tab}">
+          data-type="${mdState.tab}"
+          ${mdState.tab === 'location' && !mdState.data.isAdmin ? 'hidden' : ''}>
 
           <i data-lucide="plus"></i>
 
@@ -8829,6 +8883,19 @@ function renderMDList() {
 /* ==========================================
    DATA CARD
 ========================================== */
+
+/* Kategori & template: milik sendiri, atau milik bersama
+   (dikelola Admin). Lokasi dikelola Admin. */
+function mdCanEditItem(type, item) {
+
+  if (type === 'location') {
+    return !!(mdState.data && mdState.data.isAdmin);
+  }
+
+  return item.editable !== false;
+
+}
+
 
 function renderMDItem(type, item) {
 
@@ -8977,13 +9044,15 @@ function renderMDItem(type, item) {
             ` : ''}
 
             ${type === 'category' ? `
-
               <span class="md-usage">
-
                 · ${color.toUpperCase()}
-
               </span>
+            ` : ''}
 
+            ${item.wo ? `
+              <span class="md-badge-shared">Work Order · semua akun</span>
+            ` : item.shared && type !== 'location' ? `
+              <span class="md-badge-shared">Bersama</span>
             ` : ''}
 
           </div>
@@ -8991,10 +9060,9 @@ function renderMDItem(type, item) {
         </div>
 
 
-        <div class="md-actions">
+        ${mdCanEditItem(type, item) ? `<div class="md-actions">
 
           <button class="icon-button"
-
             data-md="edit"
 
             data-type="${type}"
@@ -9061,10 +9129,9 @@ function renderMDItem(type, item) {
 
           </button>
 
-        </div>
+        </div>` : ''}
 
       </div>
-
 
       ${preview}
 
@@ -9308,15 +9375,30 @@ ${escapeHtml(item.description)}</textarea>
       <label class="md-checkbox">
 
         <input type="checkbox"
-
           name="active"
-
           ${item.active ? 'checked' : ''}>
 
         Kategori aktif
 
       </label>
 
+      ${!id && mdState.data && mdState.data.isAdmin ? `
+
+        <label class="md-checkbox">
+
+          <input type="checkbox" name="wo">
+
+          Kategori Work Order tim (berlaku untuk semua akun)
+
+        </label>
+
+      ` : ''}
+
+      ${item.wo ? `
+        <p class="text-small text-secondary">
+          Kategori Work Order tim, berlaku untuk semua akun.
+        </p>
+      ` : ''}
 
       ${mdFormActions()}
 
@@ -10332,8 +10414,12 @@ document.addEventListener('submit', async event => {
     if (form.getAttribute('id') === 'mdCategoryForm') {
 
       payload.active =
-
         form.elements.active.checked;
+
+      payload.wo = form.elements.wo
+        ? form.elements.wo.checked
+        : false;
+
 
       result = await callServer(
 
@@ -10515,9 +10601,13 @@ const wkState = {
 
     year: 'all',
 
-    month: 'all'
+    month: 'all',
 
-  }
+    type: 'all'
+
+  },
+
+  openDetailId: ''
 
 };
 
@@ -10592,6 +10682,14 @@ async function renderWorkManagement(openForm = false) {
     if (openForm) {
 
       openWKForm();
+
+    } else if (wkState.openDetailId) {
+
+      const detailId = wkState.openDetailId;
+
+      wkState.openDetailId = '';
+
+      openWKDetail(detailId);
 
     }
 
@@ -10818,6 +10916,25 @@ function renderWKPage() {
 
         <div>
 
+          <label>Tipe</label>
+
+          <select class="wt-select"
+
+            data-wk-filter="type">
+
+            ${wkOption('all','Semua Tipe',f.type)}
+
+            ${wkOption('Tim','Work Order Tim',f.type)}
+
+            ${wkOption('Pribadi','Pribadi',f.type)}
+
+          </select>
+
+        </div>
+
+
+        <div>
+
           <label>Kategori</label>
 
           <select class="wt-select"
@@ -11033,11 +11150,13 @@ function wkFilteredWorks() {
 
 
     if (
+      f.type !== 'all' &&
+      (work.type || 'Pribadi') !== f.type
+    ) return false;
 
+    if (
       f.status !== 'all' &&
-
       work.status !== f.status
-
     ) return false;
 
 
@@ -11220,6 +11339,8 @@ function renderWKCard(work) {
       </div>
 
 
+      ${tmCardBadges(work)}
+
       <div class="wk-title">
 
         ${escapeHtml(work.name)}
@@ -11243,6 +11364,8 @@ function renderWKCard(work) {
         ${escapeHtml(work.position)}
 
       </div>
+
+      ${tmCardMeta(work)}
 
 
       <div class="wk-meta">
@@ -11328,32 +11451,24 @@ function renderWKCard(work) {
         </button>
 
 
-        <button class="icon-button"
+        ${tmAccess(work).edit ? `
+          <button class="icon-button"
+            data-wk="edit" data-id="${id}"
+            title="Edit pekerjaan"
+            aria-label="Edit pekerjaan"
+            ${closed ? 'disabled' : ''}>
+            <i data-lucide="pencil"></i>
+          </button>
+        ` : ''}
 
-          data-wk="edit" data-id="${id}"
-
-          title="Edit pekerjaan"
-
-          aria-label="Edit pekerjaan"
-
-          ${closed ? 'disabled' : ''}>
-
-          <i data-lucide="pencil"></i>
-
-        </button>
-
-
-        <button class="icon-button wk-danger"
-
-          data-wk="delete" data-id="${id}"
-
-          title="Hapus pekerjaan"
-
-          aria-label="Hapus pekerjaan">
-
-          <i data-lucide="trash-2"></i>
-
-        </button>
+        ${tmAccess(work).delete ? `
+          <button class="icon-button wk-danger"
+            data-wk="delete" data-id="${id}"
+            title="Hapus pekerjaan"
+            aria-label="Hapus pekerjaan">
+            <i data-lucide="trash-2"></i>
+          </button>
+        ` : ''}
 
       </div>
 
@@ -11834,10 +11949,10 @@ function openWKForm(id = '') {
       </div>
 
 
+      ${tmFormSection(existing)}
+
       ${existing ? `
-
         <div class="wk-notice">
-
           Checklist dan jenis SPPD tidak diubah
 
           melalui form informasi pekerjaan ini.
@@ -11932,8 +12047,9 @@ function openWKForm(id = '') {
 
   }
 
-
   wkUpdateDateField(existing);
+
+  tmFilterCategories(byId('wkWorkForm'));
 
 }
 
@@ -12323,7 +12439,9 @@ function renderWKDetail(detail) {
   const revision = w.revision;
 
 
-  const actionButton = (action,label,icon) => `
+  const canStatus = tmAccess(w).status;
+
+  const actionButton = (action,label,icon) => !canStatus ? '' : `
 
     <button type="button"
 
@@ -12527,6 +12645,10 @@ function renderWKDetail(detail) {
       </div>
 
 
+      <!-- WORK ORDER TIM, WP & BERITA ACARA -->
+
+      ${tmDetailSection(detail)}
+
       <!-- WORK STATUS ACTIONS -->
 
       <div class="wk-detail-actions">
@@ -12623,6 +12745,8 @@ function renderWKDetail(detail) {
 
 
   refreshIcons();
+
+  tmLoadPhotos();
 
 }
 
@@ -13048,6 +13172,20 @@ document.addEventListener('submit', async event => {
 
       payload.reminder = form.elements.reminder.checked;
 
+      delete payload.tmOutage;
+
+      if (tmFormIsTeam(form)) {
+
+        payload.workType = 'Tim';
+
+        payload.team = tmCollectTeam(form);
+
+      } else {
+
+        payload.workType = 'Pribadi';
+
+      }
+
 
       if (payload.id) {
 
@@ -13227,6 +13365,9 @@ function renderTKPanel(detail) {
 
   const cancelled = work.status === 'Cancelled';
 
+  // Pembuat & anggota tim dapat mengelola task;
+  // MULTG hanya melihat.
+  const canTask = tmAccess(work).task;
 
   return `
 
@@ -13246,7 +13387,13 @@ function renderTKPanel(detail) {
       </div>
 
 
-      ${!cancelled ? `
+      ${!canTask ? `
+        <div class="tk-info">
+          Mode lihat saja. Checklist dikelola oleh pembuat dan personil tim.
+        </div>
+      ` : ''}
+
+      ${!cancelled && canTask ? `
 
         <div class="tk-add-actions">
 
@@ -13279,7 +13426,7 @@ function renderTKPanel(detail) {
       ` : ''}
 
 
-      ${work.status === 'Completed' ? `
+      ${work.status === 'Completed' && canTask ? `
 
         <div class="tk-reopen-note">
 
@@ -13438,7 +13585,8 @@ function renderTKCard(task, detail) {
 
   const id = escapeHtml(task.id);
 
-  const closed = work.status === 'Cancelled';
+  const closed = work.status === 'Cancelled' ||
+    !tmAccess(work).task;
 
   const planned = work.status === 'Planned';
 
@@ -13548,6 +13696,10 @@ function renderTKCard(task, detail) {
 
             ${task.backdate ? ' · Backdate' : ''}
 
+            ${task.checkedBy
+              ? ' · oleh ' + escapeHtml(task.checkedBy)
+              : ''}
+
             </div>
 
           ` : `
@@ -13562,14 +13714,12 @@ function renderTKCard(task, detail) {
 
 
           ${task.note ? `
-
             <div class="tk-note">
-
               ${escapeHtml(task.note)}
-
             </div>
-
           ` : ''}
+
+          ${tmTaskPhotos(task, detail)}
 
 
         </div>
@@ -14839,6 +14989,1548 @@ document.addEventListener('submit', async event => {
 
 </script>
 
+
+  <style>
+
+  .tm-choice-2 { grid-template-columns: repeat(2, 1fr); }
+
+  .tm-fields { display: grid; gap: 14px; margin-top: 14px; }
+
+  .tm-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .tm-row.tm-fixed { grid-template-columns: minmax(0, 1fr) auto; }
+
+  .tm-row-main { display: grid; gap: 6px; min-width: 0; }
+
+  .tm-list { display: grid; gap: 8px; margin-bottom: 8px; }
+
+  .tm-sppd {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .tm-role-label { font-size: 12px; font-weight: 600; margin-bottom: 4px; display: block; }
+
+  .tm-badge-team { color: var(--primary); background: var(--primary-soft); }
+
+  .tm-badge-padam { color: var(--cancelled); background: rgba(220, 38, 38, 0.10); }
+
+  .tm-badge-nopadam { color: var(--completed); background: rgba(22, 163, 74, 0.10); }
+
+  .tm-badge-warn { color: var(--on-hold); background: rgba(234, 88, 12, 0.12); }
+
+  .tm-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+
+  .tm-team-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+
+  .tm-team-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: var(--surface-secondary);
+    font-size: 13px;
+  }
+
+  .tm-team-list small { color: var(--text-secondary); }
+
+  .tm-box {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    display: grid;
+    gap: 10px;
+  }
+
+  .tm-box h3 { margin: 0; }
+
+  .tm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  .tm-photos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+  .tm-photo {
+    width: 58px;
+    height: 58px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: var(--surface-secondary);
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .tm-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .tm-photo-add {
+    width: 58px;
+    height: 58px;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 10px;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .tm-photo-add svg { width: 18px; height: 18px; }
+
+  .tm-photo-add.busy { opacity: 0.5; pointer-events: none; }
+
+  .tm-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    background: rgba(15, 23, 42, 0.88);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 20px;
+  }
+
+  .tm-lightbox img { max-width: 100%; max-height: 75vh; border-radius: 10px; background: #fff; }
+
+  .tm-lightbox p { color: #fff; font-size: 13px; margin: 0; text-align: center; }
+
+  .tm-notif-list { display: grid; gap: 8px; }
+
+  .tm-notif {
+    display: flex;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .tm-notif.unread { border-color: var(--primary-light); background: var(--primary-soft); }
+
+  .tm-notif strong { display: block; font-size: 13px; }
+
+  .tm-notif p { margin: 2px 0; font-size: 12px; color: var(--text-secondary); }
+
+  .tm-notif small { font-size: 11px; color: var(--text-secondary); }
+
+  .tm-bell-wrap { position: relative; }
+
+  .tm-bell-dot {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--cancelled);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+</style>
+
+<script>
+
+/* ==========================================
+   WORKTRACK - WORK ORDER TIM (UI)
+   Form tim, kartu, detail, foto task, WP,
+   Berita Acara dan halaman notifikasi.
+========================================== */
+
+const tmState = {
+
+  photos: new Map(),
+
+  busy: false,
+
+  notifications: null,
+
+  pollTimer: null
+
+};
+
+const TM_MAX_PHOTOS = 6;
+
+
+function tmIsTeam(work) {
+
+  return !!work && work.type === 'Tim';
+
+}
+
+
+function tmAccess(work) {
+
+  return (work && work.access) || {
+    owner: true, member: false, roles: [], view: true,
+    edit: true, status: true, task: true, delete: true
+  };
+
+}
+
+
+function tmCanManageWp(work) {
+
+  const access = tmAccess(work);
+
+  return access.owner ||
+    access.roles.includes('PP') ||
+    access.roles.includes('PK3');
+
+}
+
+
+/* ==========================================
+   FORM: PRIBADI / WORK ORDER TIM
+========================================== */
+
+function tmMemberRow(role, member, removable) {
+
+  const users = (wkState.data && wkState.data.users) || [];
+
+  const manual = !!member && !member.userId && !!member.name;
+
+  const userId = member ? member.userId || '' : '';
+
+  return `
+
+    <div class="tm-row ${removable ? '' : 'tm-fixed'}"
+      data-tm-row="${role}">
+
+      <div class="tm-row-main">
+
+        <select class="wt-select" data-tm-user
+          aria-label="Pilih personil">
+
+          <option value="">Pilih dari akun terdaftar…</option>
+
+          ${users.map(user => wkOption(
+            user.id,
+            user.name + (user.position ? ' · ' + user.position : ''),
+            userId
+          )).join('')}
+
+          <option value="__manual" ${manual ? 'selected' : ''}>
+            ✎ Ketik nama manual
+          </option>
+
+        </select>
+
+        <input class="wt-input" data-tm-name
+          maxlength="100"
+          placeholder="Nama personil (manual)"
+          aria-label="Nama personil manual"
+          value="${escapeHtml(manual ? member.name : '')}"
+          ${manual ? '' : 'hidden'}>
+
+      </div>
+
+      <label class="tm-sppd">
+        <input type="checkbox" data-tm-sppd
+          ${member && member.sppd ? 'checked' : ''}>
+        SPPD
+      </label>
+
+      ${removable ? `
+        <button type="button" class="icon-button wk-danger"
+          data-tm-act="remove-row"
+          title="Hapus" aria-label="Hapus personil">
+          <i data-lucide="x"></i>
+        </button>
+      ` : ''}
+
+    </div>
+
+  `;
+
+}
+
+
+function tmFormSection(existing) {
+
+  const data = wkState.data;
+
+  if (!data) return '';
+
+  const team = tmIsTeam(existing);
+
+  if (existing && !team) return '';
+
+  if (!existing && !data.canCreateTeamWork) return '';
+
+  const members = team ? existing.team || [] : [];
+
+  const first = role => members.find(item => item.role === role) || null;
+
+  const outages = data.outages || ['Padam', 'Tanpa Padam'];
+
+  return `
+
+    <div class="wk-form-section" id="tmForm">
+
+      ${existing ? `
+
+        <input type="hidden" name="workType" value="Tim">
+
+        <label class="wt-label">Work Order Tim</label>
+
+      ` : `
+
+        <label class="wt-label">Jenis Pekerjaan</label>
+
+        <div class="wk-choice-group tm-choice-2">
+
+          <label class="wk-choice">
+            <input type="radio" name="workType" value="Pribadi" checked>
+            <span>Pribadi (hanya saya)</span>
+          </label>
+
+          <label class="wk-choice">
+            <input type="radio" name="workType" value="Tim">
+            <span>Work Order Tim</span>
+          </label>
+
+        </div>
+
+      `}
+
+      <div class="tm-fields" id="tmTeamFields" ${team ? '' : 'hidden'}>
+
+        <div class="wk-notice">
+          Work Order tim memakai kategori Pemeliharaan Rutin,
+          Pemeliharaan Non Rutin, Emergency atau Survey, dan
+          memerlukan dokumen WP (PDF). WP diunggah dari detail
+          pekerjaan setelah disimpan.
+        </div>
+
+        <div>
+
+          <label class="wt-label">Kondisi</label>
+
+          <div class="wk-choice-group tm-choice-2">
+
+            ${outages.map(item => `
+              <label class="wk-choice">
+                <input type="radio" name="tmOutage" value="${escapeHtml(item)}"
+                  ${existing && existing.outage === item ? 'checked' : ''}>
+                <span>${escapeHtml(item)}</span>
+              </label>
+            `).join('')}
+
+          </div>
+
+        </div>
+
+        <div>
+          <span class="tm-role-label">Pengawas Pekerjaan (PP)</span>
+          ${tmMemberRow('PP', first('PP'), false)}
+        </div>
+
+        <div>
+          <span class="tm-role-label">Pengawas K3 (PK3)</span>
+          ${tmMemberRow('PK3', first('PK3'), false)}
+        </div>
+
+        <div>
+
+          <span class="tm-role-label">Personil</span>
+
+          <div class="tm-list" id="tmPersonilList">
+            ${members.filter(item => item.role === 'PERSONIL')
+              .map(item => tmMemberRow('PERSONIL', item, true)).join('')}
+          </div>
+
+          <button type="button" class="wt-btn wt-btn-outline wk-wide"
+            data-tm-act="add-row" data-role="PERSONIL">
+            <i data-lucide="user-plus"></i>
+            Tambah Personil
+          </button>
+
+        </div>
+
+        <div>
+
+          <label class="wt-label" for="tmHoCount">
+            Kebutuhan Helper (HO)
+          </label>
+
+          <input type="number" class="wt-input" id="tmHoCount"
+            min="0" max="50" step="1"
+            value="${team ? Number(existing.hoCount || 0) : 0}">
+
+          <small class="text-secondary">
+            Nama HO boleh diisi atau dikosongkan.
+          </small>
+
+          <div class="tm-list" id="tmHoList" style="margin-top:8px">
+            ${members.filter(item => item.role === 'HO')
+              .map(item => tmMemberRow('HO', item, true)).join('')}
+          </div>
+
+          <button type="button" class="wt-btn wt-btn-outline wk-wide"
+            data-tm-act="add-row" data-role="HO">
+            <i data-lucide="plus"></i>
+            Tambah Nama HO
+          </button>
+
+        </div>
+
+      </div>
+
+    </div>
+
+  `;
+
+}
+
+
+function tmFormIsTeam(form) {
+
+  const checked = form.querySelector('[name="workType"]:checked') ||
+    form.querySelector('input[type="hidden"][name="workType"]');
+
+  return !!checked && checked.value === 'Tim';
+
+}
+
+
+function tmCollectTeam(form) {
+
+  const members = [];
+
+  form.querySelectorAll('[data-tm-row]').forEach(row => {
+
+    const role = row.dataset.tmRow;
+
+    const selected = row.querySelector('[data-tm-user]').value;
+
+    const sppd = row.querySelector('[data-tm-sppd]').checked === true;
+
+    if (selected === '__manual') {
+
+      const name = row.querySelector('[data-tm-name]').value.trim();
+
+      if (name) members.push({ name: name, role: role, sppd: sppd });
+
+    } else if (selected) {
+
+      members.push({ userId: selected, role: role, sppd: sppd });
+
+    }
+
+  });
+
+  const outage = form.querySelector('[name="tmOutage"]:checked');
+
+  return {
+    members: members,
+    hoCount: Number(byId('tmHoCount') ? byId('tmHoCount').value || 0 : 0),
+    outage: outage ? outage.value : ''
+  };
+
+}
+
+
+/* Kategori pada form mengikuti jenis pekerjaan. */
+function tmFilterCategories(form) {
+
+  const select = form.querySelector('#wkCategory');
+
+  if (!select || !wkState.data) return;
+
+  const team = tmFormIsTeam(form);
+
+  const wo = new Set(
+    wkState.data.categories.filter(item => item.wo).map(item => item.id)
+  );
+
+  Array.from(select.options).forEach(option => {
+
+    if (!option.value) return;
+
+    option.hidden = team && !wo.has(option.value);
+
+  });
+
+  if (team && select.value && !wo.has(select.value)) {
+
+    select.value = '';
+
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+
+  }
+
+}
+
+
+/* ==========================================
+   KARTU PEKERJAAN
+========================================== */
+
+function tmCardBadges(work) {
+
+  if (!tmIsTeam(work)) return '';
+
+  const roles = (work.myRoles || []).map(role =>
+    ({ PP: 'PP', PK3: 'PK3', PERSONIL: 'Personil', HO: 'HO' })[role] || role
+  );
+
+  return `
+
+    <div class="tm-badges" style="margin-bottom:8px">
+
+      <span class="wt-badge tm-badge-team">Work Order Tim</span>
+
+      ${work.outage ? `
+        <span class="wt-badge ${work.outage === 'Padam' ? 'tm-badge-padam' : 'tm-badge-nopadam'}">
+          ${escapeHtml(work.outage)}
+        </span>
+      ` : ''}
+
+      ${!work.wp && !['Completed', 'Cancelled'].includes(work.status) ? `
+        <span class="wt-badge tm-badge-warn">WP belum ada</span>
+      ` : ''}
+
+      ${roles.length ? `
+        <span class="wt-badge">Saya: ${escapeHtml(roles.join(', '))}</span>
+      ` : ''}
+
+    </div>
+
+  `;
+
+}
+
+
+function tmCardMeta(work) {
+
+  if (!tmIsTeam(work) || tmAccess(work).owner) return '';
+
+  return `
+    <div class="wk-meta">
+      <i data-lucide="user-round"></i>
+      Dibuat: ${escapeHtml(work.ownerName || '—')}
+    </div>
+  `;
+
+}
+
+
+/* ==========================================
+   DETAIL PEKERJAAN
+========================================== */
+
+function tmDetailSection(detail) {
+
+  const w = detail.work;
+
+  const tasks = detail.tasks || [];
+
+  const done = tasks.length > 0 && tasks.every(item => item.checked);
+
+  const baButton = done ? `
+
+    <div class="tm-box">
+
+      <h3>Berita Acara</h3>
+
+      <p class="text-small text-secondary" style="margin:0">
+        Semua task sudah selesai (100%). Berita Acara berisi data
+        pekerjaan, personil, rincian task dan foto dokumentasi.
+      </p>
+
+      <div class="tm-actions">
+        <button type="button" class="wt-btn wt-btn-primary"
+          data-tm-act="ba" data-id="${escapeHtml(w.id)}">
+          <i data-lucide="file-down"></i>
+          Download Berita Acara (PDF)
+        </button>
+      </div>
+
+    </div>
+
+  ` : '';
+
+  if (!tmIsTeam(w)) return baButton;
+
+  const team = w.team || [];
+
+  const canWp = tmCanManageWp(w) && w.status !== 'Cancelled';
+
+  return `
+
+    <div class="tm-box">
+
+      <div class="tm-badges">
+        <span class="wt-badge tm-badge-team">Work Order Tim</span>
+        ${w.outage ? `
+          <span class="wt-badge ${w.outage === 'Padam' ? 'tm-badge-padam' : 'tm-badge-nopadam'}">
+            ${escapeHtml(w.outage)}
+          </span>
+        ` : ''}
+      </div>
+
+      <div class="wk-detail-grid">
+        ${wkDetailField('Kategori WO', w.category)}
+        ${wkDetailField('Dibuat oleh', w.ownerName)}
+        ${wkDetailField('Jumlah HO', String(Number(w.hoCount || 0)) + ' orang')}
+        ${wkDetailField('Anggota', team.length + ' orang')}
+      </div>
+
+      <h3>Personil</h3>
+
+      <ul class="tm-team-list">
+        ${team.map(item => `
+          <li>
+            <span>
+              ${escapeHtml(item.name)}
+              ${item.manual ? '<small>(manual)</small>' : ''}
+            </span>
+            <small>
+              ${escapeHtml(item.roleLabel)}${item.sppd ? ' · SPPD' : ''}
+            </small>
+          </li>
+        `).join('') || '<li>Belum ada personil.</li>'}
+      </ul>
+
+    </div>
+
+    <div class="tm-box">
+
+      <h3>Dokumen WP (Working Permit)</h3>
+
+      ${w.wp ? `
+        <p class="text-small" style="margin:0">
+          <i data-lucide="file-text"></i>
+          ${escapeHtml(w.wp.name)}
+        </p>
+      ` : `
+        <p class="text-small" style="margin:0;color:var(--on-hold)">
+          WP belum diunggah.
+        </p>
+      `}
+
+      <div class="tm-actions">
+
+        ${w.wp ? `
+          <button type="button" class="wt-btn wt-btn-outline"
+            data-tm-act="wp-download" data-id="${escapeHtml(w.id)}">
+            <i data-lucide="download"></i>
+            Unduh WP
+          </button>
+        ` : ''}
+
+        ${canWp ? `
+          <label class="wt-btn wt-btn-outline" style="cursor:pointer">
+            <i data-lucide="upload"></i>
+            ${w.wp ? 'Ganti WP' : 'Unggah WP (PDF)'}
+            <input type="file" accept="application/pdf,.pdf" hidden
+              data-tm-wp-input="${escapeHtml(w.id)}">
+          </label>
+        ` : ''}
+
+        ${canWp && w.wp ? `
+          <button type="button" class="wt-btn wt-btn-outline wk-danger"
+            data-tm-act="wp-remove" data-id="${escapeHtml(w.id)}">
+            <i data-lucide="trash-2"></i>
+            Hapus WP
+          </button>
+        ` : ''}
+
+      </div>
+
+      ${canWp ? '' : `
+        <small class="text-secondary">
+          WP diunggah oleh pembuat, Pengawas Pekerjaan atau Pengawas K3.
+        </small>
+      `}
+
+    </div>
+
+    ${baButton}
+
+  `;
+
+}
+
+
+/* ==========================================
+   FOTO TASK (opsional)
+========================================== */
+
+function tmTaskPhotos(task, detail) {
+
+  const work = detail.work;
+
+  const photos = task.photos || [];
+
+  const canAdd = tmAccess(work).task &&
+    work.status !== 'Cancelled' &&
+    photos.length < TM_MAX_PHOTOS;
+
+  if (!photos.length && !canAdd) return '';
+
+  return `
+
+    <div class="tm-photos">
+
+      ${photos.map(photo => `
+        <button type="button" class="tm-photo"
+          data-tm-act="photo-view"
+          data-id="${escapeHtml(photo.id)}"
+          title="${escapeHtml((photo.by ? photo.by + ' · ' : '') + photo.at)}"
+          aria-label="Lihat foto">
+          <img data-tm-photo="${escapeHtml(photo.id)}" alt="">
+        </button>
+      `).join('')}
+
+      ${canAdd ? `
+        <label class="tm-photo-add" title="Tambah foto (opsional)">
+          <i data-lucide="camera"></i>
+          Foto
+          <input type="file" accept="image/*" hidden
+            data-tm-photo-input="${escapeHtml(task.id)}">
+        </label>
+      ` : ''}
+
+    </div>
+
+  `;
+
+}
+
+
+async function tmPhotoData(id) {
+
+  if (tmState.photos.has(id)) return tmState.photos.get(id);
+
+  const promise = callServer('getTaskPhoto', id)
+    .then(result => result.dataUrl);
+
+  tmState.photos.set(id, promise);
+
+  promise.catch(() => tmState.photos.delete(id));
+
+  return promise;
+
+}
+
+
+function tmLoadPhotos() {
+
+  document.querySelectorAll('img[data-tm-photo]:not([src])')
+    .forEach(img => {
+
+      tmPhotoData(img.dataset.tmPhoto)
+        .then(src => { if (img.isConnected) img.src = src; })
+        .catch(() => { img.alt = 'Gagal'; });
+
+    });
+
+}
+
+
+/* Perkecil foto sebelum dikirim agar hemat kuota & cepat. */
+function tmCompressImage(file) {
+
+  return new Promise((resolve, reject) => {
+
+    const url = URL.createObjectURL(file);
+
+    const img = new Image();
+
+    img.onload = () => {
+
+      const max = 1600;
+
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+
+      const canvas = document.createElement('canvas');
+
+      canvas.width = Math.round(img.width * scale);
+
+      canvas.height = Math.round(img.height * scale);
+
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      URL.revokeObjectURL(url);
+
+      resolve(canvas.toDataURL('image/jpeg', 0.8));
+
+    };
+
+    img.onerror = () => {
+
+      URL.revokeObjectURL(url);
+
+      reject(new Error('Foto tidak bisa dibaca. Gunakan JPG atau PNG.'));
+
+    };
+
+    img.src = url;
+
+  });
+
+}
+
+
+function tmReadFile(file) {
+
+  return new Promise((resolve, reject) => {
+
+    const reader = new FileReader();
+
+    reader.onload = () => resolve(reader.result);
+
+    reader.onerror = () => reject(new Error('File tidak bisa dibaca.'));
+
+    reader.readAsDataURL(file);
+
+  });
+
+}
+
+
+async function tmRefreshDetail() {
+
+  const detail = wkState.detail;
+
+  if (!detail) return;
+
+  const workId = detail.work.id;
+
+  const request = wkState.detailRequestId;
+
+  if (['works', 'sppd'].includes(state.currentPage)) {
+    await renderWorkManagement();
+  }
+
+  if (!byId('modalOverlay').hidden && request === wkState.detailRequestId) {
+    await openWKDetail(workId);
+  }
+
+}
+
+
+async function tmUploadPhoto(input) {
+
+  const file = input.files && input.files[0];
+
+  const detail = wkState.detail;
+
+  if (!file || !detail || tmState.busy) return;
+
+  const label = input.closest('.tm-photo-add');
+
+  tmState.busy = true;
+
+  label && label.classList.add('busy');
+
+  try {
+
+    const dataUrl = await tmCompressImage(file);
+
+    const result = await callServer('uploadTaskPhoto', {
+      workId: detail.work.id,
+      taskId: input.dataset.tmPhotoInput,
+      dataUrl: dataUrl
+    });
+
+    tmState.photos.set(result.photo.id, Promise.resolve(dataUrl));
+
+    showToast(result.message);
+
+    await tmRefreshDetail();
+
+  } catch (error) {
+
+    showToast(error.message, 'error');
+
+  } finally {
+
+    tmState.busy = false;
+
+    if (label && label.isConnected) label.classList.remove('busy');
+
+    input.value = '';
+
+  }
+
+}
+
+
+function tmFindPhoto(id) {
+
+  for (const task of (wkState.detail ? wkState.detail.tasks : [])) {
+
+    const photo = (task.photos || []).find(item => item.id === id);
+
+    if (photo) return { task: task, photo: photo };
+
+  }
+
+  return null;
+
+}
+
+
+function tmCloseLightbox() {
+
+  const box = byId('tmLightbox');
+
+  if (box) box.remove();
+
+}
+
+
+async function tmOpenPhoto(id) {
+
+  const found = tmFindPhoto(id);
+
+  if (!found) return;
+
+  const work = wkState.detail.work;
+
+  const canDelete = tmAccess(work).task && work.status !== 'Cancelled';
+
+  tmCloseLightbox();
+
+  const box = document.createElement('div');
+
+  box.className = 'tm-lightbox';
+
+  box.id = 'tmLightbox';
+
+  box.setAttribute('role', 'dialog');
+
+  box.setAttribute('aria-label', 'Foto task');
+
+  box.innerHTML = `
+    <img alt="Foto task" id="tmLightboxImg">
+    <p>
+      ${escapeHtml(found.task.name)}
+      ${found.photo.caption ? ' · ' + escapeHtml(found.photo.caption) : ''}<br>
+      <small>${escapeHtml(found.photo.by || '')} · ${escapeHtml(found.photo.at || '')}</small>
+    </p>
+    <div class="tm-actions">
+      ${canDelete ? `
+        <button type="button" class="wt-btn wt-btn-outline"
+          style="background:#fff" data-tm-act="photo-delete"
+          data-id="${escapeHtml(id)}">
+          <i data-lucide="trash-2"></i> Hapus Foto
+        </button>
+      ` : ''}
+      <button type="button" class="wt-btn wt-btn-primary"
+        data-tm-act="photo-close" id="tmLightboxClose">
+        Tutup
+      </button>
+    </div>
+  `;
+
+  document.body.appendChild(box);
+
+  refreshIcons();
+
+  byId('tmLightboxClose').focus();
+
+  try {
+
+    byId('tmLightboxImg').src = await tmPhotoData(id);
+
+  } catch (error) {
+
+    showToast(error.message, 'error');
+
+  }
+
+}
+
+
+async function tmDeletePhoto(id, button) {
+
+  if (tmState.busy) return;
+
+  // Konfirmasi dua langkah tanpa dialog browser.
+  if (button.dataset.confirm !== '1') {
+
+    button.dataset.confirm = '1';
+
+    button.textContent = 'Yakin hapus? Klik lagi';
+
+    return;
+
+  }
+
+  tmState.busy = true;
+
+  button.disabled = true;
+
+  try {
+
+    const result = await callServer('deleteTaskPhoto', { photoId: id });
+
+    tmState.photos.delete(id);
+
+    tmCloseLightbox();
+
+    showToast(result.message);
+
+    await tmRefreshDetail();
+
+  } catch (error) {
+
+    showToast(error.message, 'error');
+
+    button.disabled = false;
+
+  } finally {
+
+    tmState.busy = false;
+
+  }
+
+}
+
+
+/* ==========================================
+   WP & BERITA ACARA
+========================================== */
+
+function tmDownload(base64, name, mime) {
+
+  const binary = atob(base64);
+
+  const bytes = new Uint8Array(binary.length);
+
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+
+  const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+
+  const link = document.createElement('a');
+
+  link.href = url;
+
+  link.download = name;
+
+  link.rel = 'noopener';
+
+  document.body.appendChild(link);
+
+  link.click();
+
+  link.remove();
+
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+
+}
+
+
+async function tmRunButton(button, busyLabel, task) {
+
+  if (tmState.busy) return;
+
+  tmState.busy = true;
+
+  const original = button.innerHTML;
+
+  button.disabled = true;
+
+  button.textContent = busyLabel;
+
+  try {
+
+    await task();
+
+  } catch (error) {
+
+    showToast(error.message, 'error');
+
+  } finally {
+
+    tmState.busy = false;
+
+    if (button.isConnected) {
+
+      button.disabled = false;
+
+      button.innerHTML = original;
+
+      refreshIcons();
+
+    }
+
+  }
+
+}
+
+
+async function tmUploadWp(input) {
+
+  const file = input.files && input.files[0];
+
+  if (!file || tmState.busy) return;
+
+  input.value = '';
+
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+    showToast('Dokumen WP harus berupa PDF.', 'error');
+    return;
+  }
+
+  if (file.size > 10 * 1024 * 1024) {
+    showToast('Ukuran WP maksimal 10 MB.', 'error');
+    return;
+  }
+
+  const label = input.closest('label');
+
+  tmState.busy = true;
+
+  if (label) label.style.opacity = '0.5';
+
+  try {
+
+    showToast('Mengunggah WP...');
+
+    const dataUrl = (await tmReadFile(file))
+      .replace(/^data:[^;]*;/, 'data:application/pdf;');
+
+    const result = await callServer('uploadWorkPermit', {
+      workId: input.dataset.tmWpInput,
+      dataUrl: dataUrl,
+      name: file.name
+    });
+
+    showToast(result.message);
+
+    tmState.busy = false;
+
+    await tmRefreshDetail();
+
+  } catch (error) {
+
+    showToast(error.message, 'error');
+
+  } finally {
+
+    tmState.busy = false;
+
+    if (label && label.isConnected) label.style.opacity = '';
+
+  }
+
+}
+
+
+/* ==========================================
+   NOTIFIKASI
+========================================== */
+
+function tmSetUnread(count) {
+
+  count = Number(count || 0);
+
+  document.querySelectorAll('button[data-page="notifications"]')
+    .forEach(button => {
+
+      button.classList.add('tm-bell-wrap');
+
+      let dot = button.querySelector('.tm-bell-dot');
+
+      if (!count) {
+        if (dot) dot.remove();
+        return;
+      }
+
+      if (!dot) {
+        dot = document.createElement('span');
+        dot.className = 'tm-bell-dot';
+        button.appendChild(dot);
+      }
+
+      dot.textContent = count > 99 ? '99+' : String(count);
+
+    });
+
+  if (state.user) state.user.unread = count;
+
+}
+
+
+async function tmPollUnread() {
+
+  if (document.hidden || !getSessionToken()) return;
+
+  try {
+
+    const result = await callServer('getNotifications');
+
+    tmState.notifications = result;
+
+    tmSetUnread(result.unread);
+
+  } catch (error) {
+    // diam saja; dicoba lagi pada jadwal berikutnya
+  }
+
+}
+
+
+function tmStartPolling() {
+
+  if (tmState.pollTimer) return;
+
+  tmState.pollTimer = setInterval(tmPollUnread, 3 * 60 * 1000);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) tmPollUnread();
+  });
+
+}
+
+
+async function renderNotificationsPage() {
+
+  byId('mainContent').innerHTML = `
+
+    ${pageHeader('Notifikasi', 'Penugasan Work Order tim untuk Anda.', false)}
+
+    <section class="wt-card" id="tmNotifCard">
+      <div class="empty-state">
+        <div class="spinner"></div>
+        <p>Memuat notifikasi...</p>
+      </div>
+    </section>
+
+  `;
+
+  try {
+
+    const result = await callServer('getNotifications');
+
+    if (state.currentPage !== 'notifications') return;
+
+    tmState.notifications = result;
+
+    tmSetUnread(result.unread);
+
+    tmRenderNotifications();
+
+  } catch (error) {
+
+    if (state.currentPage !== 'notifications') return;
+
+    byId('tmNotifCard').innerHTML = emptyState(
+      'alert-circle', 'Gagal memuat notifikasi', error.message
+    );
+
+    refreshIcons();
+
+  }
+
+}
+
+
+function tmRenderNotifications() {
+
+  const result = tmState.notifications || { items: [], unread: 0 };
+
+  const card = byId('tmNotifCard');
+
+  if (!card) return;
+
+  card.innerHTML = `
+
+    <div class="section-header">
+      <h3>${result.items.length} notifikasi</h3>
+      ${result.unread ? `
+        <button class="wt-btn wt-btn-outline" data-tm-act="notif-read-all">
+          <i data-lucide="check-check"></i>
+          Tandai semua dibaca
+        </button>
+      ` : ''}
+    </div>
+
+    ${result.items.length ? `
+      <div class="tm-notif-list">
+        ${result.items.map(item => `
+          <button type="button"
+            class="tm-notif ${item.read ? '' : 'unread'}"
+            data-tm-act="notif-open"
+            data-id="${escapeHtml(item.id)}"
+            data-work="${escapeHtml(item.workId || '')}">
+            <i data-lucide="${item.read ? 'bell' : 'bell-dot'}"></i>
+            <div>
+              <strong>${escapeHtml(item.title)}</strong>
+              <p>${escapeHtml(item.message)}</p>
+              <small>${escapeHtml(item.createdAt)}</small>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    ` : emptyState(
+      'bell', 'Belum ada notifikasi',
+      'Anda akan diberi tahu saat ditunjuk ke Work Order tim.'
+    )}
+
+  `;
+
+  refreshIcons();
+
+}
+
+
+async function tmOpenNotification(button) {
+
+  const id = button.dataset.id;
+
+  const workId = button.dataset.work;
+
+  const item = (tmState.notifications ? tmState.notifications.items : [])
+    .find(entry => entry.id === id);
+
+  if (item && !item.read) {
+
+    item.read = true;
+
+    tmState.notifications.unread = Math.max(0, tmState.notifications.unread - 1);
+
+    tmSetUnread(tmState.notifications.unread);
+
+    callServer('markNotificationsRead', { id: id }).catch(() => {});
+
+  }
+
+  if (workId) {
+
+    wkState.openDetailId = workId;
+
+    navigate('works');
+
+  } else {
+
+    tmRenderNotifications();
+
+  }
+
+}
+
+
+/* ==========================================
+   EVENTS
+========================================== */
+
+document.addEventListener('click', event => {
+
+  const button = event.target.closest('[data-tm-act]');
+
+  if (!button || button.disabled) return;
+
+  const action = button.dataset.tmAct;
+
+  if (action === 'add-row') {
+
+    const list = byId(button.dataset.role === 'HO' ? 'tmHoList' : 'tmPersonilList');
+
+    if (!list) return;
+
+    if (button.dataset.role === 'HO') {
+
+      const ho = byId('tmHoCount');
+
+      const named = list.querySelectorAll('[data-tm-row]').length + 1;
+
+      if (ho && Number(ho.value || 0) < named) ho.value = named;
+
+    }
+
+    list.insertAdjacentHTML('beforeend', tmMemberRow(button.dataset.role, null, true));
+
+    refreshIcons();
+
+    list.lastElementChild.querySelector('select').focus();
+
+    return;
+
+  }
+
+  if (action === 'remove-row') {
+
+    button.closest('[data-tm-row]').remove();
+
+    return;
+
+  }
+
+  if (action === 'photo-view') {
+
+    tmOpenPhoto(button.dataset.id);
+
+    return;
+
+  }
+
+  if (action === 'photo-close') {
+
+    tmCloseLightbox();
+
+    return;
+
+  }
+
+  if (action === 'photo-delete') {
+
+    tmDeletePhoto(button.dataset.id, button);
+
+    return;
+
+  }
+
+  if (action === 'wp-download') {
+
+    tmRunButton(button, 'Mengunduh...', async () => {
+      const result = await callServer('getWorkPermit', button.dataset.id);
+      tmDownload(result.base64, result.name, 'application/pdf');
+    });
+
+    return;
+
+  }
+
+  if (action === 'wp-remove') {
+
+    if (button.dataset.confirm !== '1') {
+      button.dataset.confirm = '1';
+      button.textContent = 'Yakin hapus WP? Klik lagi';
+      return;
+    }
+
+    tmRunButton(button, 'Menghapus...', async () => {
+      const result = await callServer('removeWorkPermit', { workId: button.dataset.id });
+      showToast(result.message);
+      tmState.busy = false;
+      await tmRefreshDetail();
+    });
+
+    return;
+
+  }
+
+  if (action === 'ba') {
+
+    tmRunButton(button, 'Membuat PDF...', async () => {
+      const result = await callServer('getBeritaAcara', button.dataset.id);
+      tmDownload(result.base64, result.name, 'application/pdf');
+      showToast('Berita Acara diunduh.');
+    });
+
+    return;
+
+  }
+
+  if (action === 'notif-open') {
+
+    tmOpenNotification(button);
+
+    return;
+
+  }
+
+  if (action === 'notif-read-all') {
+
+    tmRunButton(button, 'Memproses...', async () => {
+      await callServer('markNotificationsRead', {});
+      (tmState.notifications.items || []).forEach(item => { item.read = true; });
+      tmState.notifications.unread = 0;
+      tmSetUnread(0);
+      tmRenderNotifications();
+    });
+
+  }
+
+});
+
+
+document.addEventListener('keydown', event => {
+
+  if (event.key === 'Escape' && byId('tmLightbox')) {
+
+    event.stopPropagation();
+
+    tmCloseLightbox();
+
+  }
+
+}, true);
+
+
+document.addEventListener('change', event => {
+
+  const target = event.target;
+
+  if (target.matches('[data-tm-user]')) {
+
+    const name = target.closest('[data-tm-row]').querySelector('[data-tm-name]');
+
+    name.hidden = target.value !== '__manual';
+
+    if (!name.hidden) name.focus();
+
+    return;
+
+  }
+
+  if (target.name === 'workType' && target.closest('#wkWorkForm')) {
+
+    const fields = byId('tmTeamFields');
+
+    if (fields) fields.hidden = target.value !== 'Tim';
+
+    tmFilterCategories(target.form);
+
+    return;
+
+  }
+
+  if (target.matches('[data-tm-photo-input]')) {
+
+    tmUploadPhoto(target);
+
+    return;
+
+  }
+
+  if (target.matches('[data-tm-wp-input]')) {
+
+    tmUploadWp(target);
+
+  }
+
+});
+
+</script>
 
   <script>
 
