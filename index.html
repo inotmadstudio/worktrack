@@ -10853,6 +10853,8 @@ function renderWKPage() {
 
     <div class="wk-summary" id="wkSummary"></div>
 
+    ${sppdPage ? '<section class="wt-card" id="tmMySppd" style="margin-bottom:20px"></section>' : ''}
+
 
     <section class="wt-card">
 
@@ -11095,6 +11097,8 @@ function renderWKPage() {
 
   renderWKList();
 
+  if (sppdPage) tmLoadMySppd();
+
   refreshIcons();
 
 }
@@ -11236,12 +11240,25 @@ function renderWKList() {
 
       works.filter(w => w.status === 'Planned').length,
 
-      'calendar-days','#2563EB']
+      'calendar-days','#2563EB'],
+
+    ['Pending (On Hold)',
+      works.filter(w => w.status === 'On Hold').length,
+      'circle-pause','#EA580C','On Hold']
 
   ];
 
 
-  byId('wkSummary').innerHTML = cards.map(item => `
+  byId('wkSummary').innerHTML = cards.map(item => item[4] ? `
+
+    <button type="button" class="wk-summary-card tm-summary-btn${wkState.filters.status === item[4] ? ' active' : ''}"
+      data-wk="status-filter" data-status="${item[4]}">
+      <i data-lucide="${item[2]}" style="color:${item[3]}"></i>
+      <strong>${item[1]}</strong>
+      <small>${item[0]}</small>
+    </button>
+
+  ` : `
 
     <div class="wk-summary-card">
 
@@ -12689,7 +12706,7 @@ function renderWKDetail(detail) {
 
               'resume',
 
-              'Lanjutkan',
+              'Jadwalkan Ulang',
 
               'play'
 
@@ -12773,7 +12790,7 @@ function wkConfirm(id, action) {
 
     hold: 'Tunda Pekerjaan',
 
-    resume: 'Lanjutkan Pekerjaan',
+        resume: 'Jadwalkan Ulang',
 
     cancel: 'Batalkan Pekerjaan',
 
@@ -12786,9 +12803,9 @@ function wkConfirm(id, action) {
 
     start: 'Tanggal mulai aktual dicatat sebagai hari ini.',
 
-    hold: 'Pekerjaan berubah menjadi On Hold.',
+        hold: 'Pekerjaan berubah menjadi On Hold dan masuk daftar Pending. Task tidak dapat dikerjakan sampai dijadwalkan ulang.',
 
-    resume: 'Pekerjaan kembali menjadi On Progress.',
+    resume: 'Pilih tanggal jadwal ulang. Hari ini = langsung On Progress, tanggal berikutnya = Planned.',
 
     cancel: 'Pekerjaan dibatalkan. Checklist dan histori tetap disimpan.',
 
@@ -12817,9 +12834,16 @@ function wkConfirm(id, action) {
 
       <p class="text-secondary">
 
-        ${escapeHtml(messages[action])}
+                ${escapeHtml(messages[action])}
 
       </p>
+
+      ${action === 'resume' ? `
+        <label class="wt-label" for="wkResumeDate">Tanggal Jadwal Ulang</label>
+        <input type="date" class="wt-input" id="wkResumeDate" name="date"
+          min="${escapeHtml(wkState.data.today)}"
+          value="${escapeHtml(wkState.data.today)}" required>
+      ` : ''}
 
       ${wkFormActions('Konfirmasi')}
 
@@ -12857,6 +12881,24 @@ document.addEventListener('click', event => {
       renderWorkManagement();
 
       break;
+
+
+    case 'status-filter': {
+
+      const next = wkState.filters.status === button.dataset.status
+        ? 'all' : button.dataset.status;
+
+      wkState.filters.status = next;
+
+      const select = document.querySelector('[data-wk-filter="status"]');
+
+      if (select) select.value = next;
+
+      renderWKList();
+
+      break;
+
+    }
 
 
     case 'reset':
@@ -13367,7 +13409,9 @@ function renderTKPanel(detail) {
 
   // Pembuat & anggota tim dapat mengelola task;
   // MULTG hanya melihat.
-  const canTask = tmAccess(work).task;
+  const onHold = work.status === 'On Hold';
+
+  const canTask = tmAccess(work).task && !onHold;
 
   return `
 
@@ -13394,7 +13438,14 @@ function renderTKPanel(detail) {
         </div>
       ` : ''}
 
-      ${!canTask ? `
+      ${onHold ? `
+        <div class="tk-info">
+          Pekerjaan sedang ditunda (On Hold). Task terkunci sampai
+          pekerjaan dijadwalkan ulang.
+        </div>
+      ` : ''}
+
+      ${!canTask && !onHold ? `
         <div class="tk-info">
           Mode lihat saja. Checklist dikelola oleh pembuat dan personil tim.
         </div>
@@ -13593,6 +13644,7 @@ function renderTKCard(task, detail) {
   const id = escapeHtml(task.id);
 
   const closed = work.status === 'Cancelled' ||
+    work.status === 'On Hold' ||
     !tmAccess(work).task;
 
   const planned = work.status === 'Planned' ||
@@ -15157,6 +15209,19 @@ document.addEventListener('submit', async event => {
     pointer-events: none;
   }
 
+  .wk-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .tm-summary-btn { font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  .tm-summary-btn.active { border-color: #EA580C; box-shadow: 0 0 0 2px rgba(234,88,12,.18); }
+  .tm-sppd-list { display: grid; gap: 10px; }
+  .tm-sppd-item { display: flex; gap: 12px; align-items: center; justify-content: space-between;
+    border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--surface); }
+  .tm-sppd-item small { color: var(--text-secondary); display: block; }
+  .tm-sppd-item.expired { opacity: .65; }
+  .tm-sppd-check { display: flex; gap: 8px; align-items: center; white-space: nowrap; font-weight: 600; }
+  @media (max-width: 760px) {
+    .wk-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tm-sppd-item { flex-direction: column; align-items: flex-start; }
+  }
 </style>
 
 <script>
@@ -15470,6 +15535,15 @@ function tmFilterCategories(form) {
 
   const team = tmFormIsTeam(form);
 
+  // WO tim: SPPD diatur per personil, saklar SPPD pekerjaan disembunyikan.
+  const sppd = form.querySelector('#wkSppd');
+
+  const sppdRow = sppd && sppd.closest('.wk-switch-row');
+
+  if (sppdRow) sppdRow.hidden = team;
+
+  if (sppd && team && !sppd.disabled) sppd.checked = false;
+
   const wo = new Set(
     wkState.data.categories.filter(item => item.wo).map(item => item.id)
   );
@@ -15695,6 +15769,8 @@ function tmDetailSection(detail) {
 
     ${baButton}
 
+    ${tmMySppdBox(w)}
+
   `;
 
 }
@@ -15732,6 +15808,7 @@ function tmTaskPhotos(task, detail) {
 
   const canAdd = tmAccess(work).task &&
     work.status !== 'Cancelled' &&
+    work.status !== 'On Hold' &&
     photos.length < TM_MAX_PHOTOS;
 
   if (!photos.length && !canAdd) return '';
@@ -16574,6 +16651,139 @@ document.addEventListener('change', event => {
 
 });
 
+
+
+/* ==========================================
+   PENGAJUAN SPPD PER PERSONIL
+========================================== */
+
+function tmSppdRow(item, withName) {
+
+  const id = escapeHtml(item.id);
+
+  const info = item.submitted
+    ? 'Diajukan ' + escapeHtml(item.submittedAt || '')
+    : item.expired
+      ? 'Kedaluwarsa sejak ' + escapeHtml(wkDisplayDate(item.expiry))
+      : item.expiry
+        ? 'Berlaku sampai ' + escapeHtml(wkDisplayDate(item.expiry))
+        : 'Berlaku 3 bulan setelah pekerjaan selesai';
+
+  return `
+    <div class="tm-sppd-item${item.expired ? ' expired' : ''}">
+      <div>
+        ${withName ? `<strong>${escapeHtml(item.workName)}</strong>` : '<strong>SPPD Saya</strong>'}
+        <small>
+          ${item.workDate ? 'Mulai ' + escapeHtml(wkDisplayDate(item.workDate)) + ' · ' : ''}${info}
+        </small>
+      </div>
+      <label class="tm-sppd-check">
+        <input type="checkbox" data-tm-sppd="${id}"
+          ${item.submitted ? 'checked' : ''}
+          ${item.expired ? 'disabled' : ''}>
+        ${escapeHtml(item.status)}
+      </label>
+    </div>
+  `;
+
+}
+
+
+function tmMySppdBox(work) {
+
+  if (!work.mySppd) return '';
+
+  return `
+    <div class="tm-box">
+      <h3>Pengajuan SPPD</h3>
+      <small class="text-secondary">
+        SPPD adalah hak masing-masing personil dan tidak memengaruhi Berita Acara.
+      </small>
+      ${tmSppdRow(work.mySppd, false)}
+    </div>
+  `;
+
+}
+
+
+async function tmLoadMySppd() {
+
+  const box = byId('tmMySppd');
+
+  if (!box) return;
+
+  box.innerHTML = '<p class="text-secondary" style="margin:0">Memuat pengajuan SPPD...</p>';
+
+  try {
+
+    const result = await callServer('getMySppd');
+
+    const items = result.items || [];
+
+    const open = items.filter(item => !item.submitted && !item.expired).length;
+
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px">
+        <h3 style="margin:0">Pengajuan SPPD Saya</h3>
+        <span class="wt-badge">${open} belum diajukan</span>
+      </div>
+      ${items.length ? `
+        <div class="tm-sppd-list">
+          ${items.map(item => tmSppdRow(item, true)).join('')}
+        </div>
+      ` : `
+        <p class="text-secondary" style="margin:0">
+          Belum ada task SPPD. Task muncul otomatis saat Work Order tim
+          yang mengikutsertakan Anda (dengan SPPD) mulai dikerjakan.
+        </p>
+      `}
+    `;
+
+  } catch (error) {
+
+    box.innerHTML = `<p style="margin:0;color:var(--danger, #DC2626)">${escapeHtml(error.message)}</p>`;
+
+  }
+
+}
+
+
+document.addEventListener('change', async event => {
+
+  const input = event.target;
+
+  if (!input.matches || !input.matches('[data-tm-sppd]')) return;
+
+  input.disabled = true;
+
+  try {
+
+    const result = await callServer('setSppdStatus', {
+      id: input.dataset.tmSppd,
+      submitted: input.checked
+    });
+
+    showToast(result.message);
+
+    if (byId('tmMySppd')) await tmLoadMySppd();
+
+    if (!byId('modalOverlay').hidden && wkState.detail) {
+      await openWKDetail(wkState.detail.work.id);
+    }
+
+  } catch (error) {
+
+    input.checked = !input.checked;
+
+    showToast(error.message, 'error');
+
+  } finally {
+
+    input.disabled = false;
+
+  }
+
+});
 </script>
 
   <script>
