@@ -9867,6 +9867,15 @@ ${escapeHtml(item.description)}</textarea>
 
       ` : ''}
 
+            <div id="mdWpRuleBox" ${item.wo ? '' : 'hidden'}>
+        <label class="wt-label" for="mdWpRule">Dokumen WP/WO (PDF maks 400 KB)</label>
+        <select class="wt-input" id="mdWpRule" name="wpRule">
+          <option value="start" ${item.wpRule === 'start' ? 'selected' : ''}>Wajib sebelum On Progress</option>
+          <option value="ba" ${item.wpRule === 'ba' ? 'selected' : ''}>Wajib sebelum Berita Acara</option>
+          <option value="none" ${!item.wpRule || item.wpRule === 'none' ? 'selected' : ''}>Tidak perlu (opsional)</option>
+        </select>
+      </div>
+
       ${item.wo ? `
         <p class="text-small text-secondary">
           Kategori Pekerjaan Tim${item.approval === 'Menunggu' ? ' (masih menunggu persetujuan)' : item.approval === 'Ditolak' ? ' (ditolak)' : ''}.
@@ -10854,6 +10863,12 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
 
+  if (event.target.name === 'woType') {
+    const box = byId('mdWpRuleBox');
+    if (box) box.hidden = event.target.value !== '1';
+    return;
+  }
+
   if (event.target.id !== 'mdStatus') return;
 
   mdState.status = event.target.value;
@@ -10925,9 +10940,13 @@ document.addEventListener('submit', async event => {
 
             const woInput = form.querySelector('[name="woType"]:checked');
 
-      payload.wo = !!woInput && woInput.value === '1';
+            payload.wo = !!woInput && woInput.value === '1';
 
       delete payload.woType;
+
+      const editing = mdState.data.categories.find(item => item.id === payload.id);
+
+      if (!payload.wo && !(editing && editing.wo)) delete payload.wpRule;
 
 
       result = await callServer(
@@ -15799,7 +15818,12 @@ const tmState = {
 
 };
 
-const TM_MAX_PHOTOS = 6;
+const TM_MAX_PHOTOS = 3;
+
+// Batas ukuran file unggahan (sama dengan server).
+const TM_MAX_FILE_BYTES = 400 * 1024;
+
+const TM_MAX_DOCS = 3;
 
 
 function tmIsTeam(work) {
@@ -16296,7 +16320,7 @@ function tmDetailSection(detail) {
 
     <div class="tm-box">
 
-      <h3>Dokumen WP (Working Permit)</h3>
+            <h3>Dokumen WP/WO (Working Permit / Work Order)</h3>
 
       ${tmWpRuleNote(w)}
 
@@ -16324,7 +16348,7 @@ function tmDetailSection(detail) {
         ${canWp ? `
           <label class="wt-btn wt-btn-outline" style="cursor:pointer">
             <i data-lucide="upload"></i>
-            ${w.wp ? 'Ganti WP' : 'Unggah WP (PDF)'}
+                        ${w.wp ? 'Ganti WP/WO' : 'Unggah WP/WO (PDF, maks 400 KB)'}
             <input type="file" accept="application/pdf,.pdf" hidden
               data-tm-wp-input="${escapeHtml(w.id)}">
           </label>
@@ -16348,6 +16372,8 @@ function tmDetailSection(detail) {
 
     </div>
 
+        ${tmDocsBox(w)}
+
     ${baButton}
 
     ${tmMySppdBox(w)}
@@ -16359,14 +16385,131 @@ function tmDetailSection(detail) {
 }
 
 
+/* Lampiran PDF di bagian akhir Pekerjaan Tim (maks 3 file @ 400 KB). */
+function tmDocsBox(w) {
+
+  const docs = w.docs || [];
+
+  const access = tmAccess(w);
+
+  const canAdd = access.task && w.status !== 'Cancelled' && docs.length < TM_MAX_DOCS;
+
+  const me = (state.user || {}).id || (state.user || {}).User_ID || '';
+
+  return `
+
+    <div class="tm-box">
+
+      <h3>Lampiran PDF</h3>
+
+      <small class="text-secondary">Maksimal ${TM_MAX_DOCS} file PDF, masing-masing maks 400 KB.</small>
+
+      ${docs.length ? `
+        <ul class="tm-team-list">
+          ${docs.map(d => `
+            <li>
+              <span><i data-lucide="file-text"></i> ${escapeHtml(d.name)}</span>
+              <small>${escapeHtml(d.by)} · ${escapeHtml(d.at)} · ${Number(d.sizeKb || 0)} KB</small>
+              <span class="tm-actions" style="margin:0">
+                <button type="button" class="wt-btn wt-btn-outline"
+                  data-tm-act="doc-download" data-id="${escapeHtml(d.id)}">
+                  <i data-lucide="download"></i> Unduh
+                </button>
+                ${access.task && w.status !== 'Cancelled' && (access.owner || d.userId === me) ? `
+                  <button type="button" class="wt-btn wt-btn-outline wk-danger"
+                    data-tm-act="doc-delete" data-id="${escapeHtml(d.id)}">
+                    <i data-lucide="trash-2"></i> Hapus
+                  </button>
+                ` : ''}
+              </span>
+            </li>
+          `).join('')}
+        </ul>
+      ` : '<p class="text-small text-secondary" style="margin:0">Belum ada lampiran.</p>'}
+
+      ${canAdd ? `
+        <div class="tm-actions">
+          <label class="wt-btn wt-btn-outline" style="cursor:pointer">
+            <i data-lucide="upload"></i>
+            Unggah PDF (${docs.length}/${TM_MAX_DOCS})
+            <input type="file" accept="application/pdf,.pdf" hidden
+              data-tm-doc-input="${escapeHtml(w.id)}">
+          </label>
+        </div>
+      ` : ''}
+
+    </div>
+
+  `;
+
+}
+
+
+async function tmUploadDoc(input) {
+
+  const file = input.files && input.files[0];
+
+  if (!file || tmState.busy) return;
+
+  input.value = '';
+
+  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+    showToast('Lampiran harus berupa PDF.', 'error');
+    return;
+  }
+
+  if (file.size > TM_MAX_FILE_BYTES) {
+    showToast('Ukuran PDF maksimal 400 KB. Perkecil PDF terlebih dahulu.', 'error');
+    return;
+  }
+
+  const label = input.closest('label');
+
+  tmState.busy = true;
+
+  if (label) label.style.opacity = '0.5';
+
+  try {
+
+    showToast('Mengunggah lampiran...');
+
+    const dataUrl = (await tmReadFile(file)).replace(/^data:[^;]*;/, 'data:application/pdf;');
+
+    const result = await callServer('uploadWorkDocument', {
+      workId: input.dataset.tmDocInput,
+      dataUrl: dataUrl,
+      name: file.name
+    });
+
+    showToast(result.message);
+
+    tmState.busy = false;
+
+    await tmRefreshDetail();
+
+  } catch (error) {
+
+    showToast(error.message, 'error');
+
+  } finally {
+
+    tmState.busy = false;
+
+    if (label && label.isConnected) label.style.opacity = '';
+
+  }
+
+}
+
+
 function tmWpRuleNote(work) {
 
   const text = {
-    start: 'Wajib untuk Pemeliharaan: pekerjaan baru bisa dimulai dan task dicentang setelah WP diunggah.',
-    ba: 'Emergency: pekerjaan boleh berjalan, tetapi Berita Acara baru bisa dibuat setelah WP diunggah.'
+    start: 'Wajib: pekerjaan baru bisa On Progress dan task dicentang setelah WP/WO (PDF maks 400 KB) diunggah.',
+    ba: 'Pekerjaan boleh berjalan, tetapi Berita Acara baru bisa dibuat setelah WP/WO diunggah.'
     }[work.wpRule] || (work.noWp
-    ? 'Work Order Staff Khusus: dokumen WP tidak diperlukan.'
-    : 'WP opsional untuk kategori ini.');
+    ? 'Dokumen WP/WO tidak diperlukan untuk pekerjaan ini.'
+    : 'WP/WO tidak wajib untuk kategori ini (opsional).');
 
   return `<small class="text-secondary">${escapeHtml(text)}</small>`;
 
@@ -16413,9 +16556,9 @@ function tmTaskPhotos(task, detail) {
       `).join('')}
 
       ${canAdd ? `
-        <label class="tm-photo-add" title="Tambah foto (opsional)">
+                <label class="tm-photo-add" title="Tambah foto (opsional, maks ${TM_MAX_PHOTOS} foto, 400 KB)">
           <i data-lucide="camera"></i>
-          Foto
+          Foto ${photos.length}/${TM_MAX_PHOTOS}
           <input type="file" accept="image/*" hidden
             data-tm-photo-input="${escapeHtml(task.id)}">
         </label>
@@ -16458,7 +16601,9 @@ function tmLoadPhotos() {
 }
 
 
-/* Perkecil foto sebelum dikirim agar hemat kuota & cepat. */
+/* Perkecil foto sampai maks 400 KB dengan tulisan tetap terbaca:
+   resolusi dijaga setinggi mungkin (sisi terpanjang 1920 px), kualitas
+   JPEG diturunkan bertahap, baru kemudian resolusi diperkecil. */
 function tmCompressImage(file) {
 
   return new Promise((resolve, reject) => {
@@ -16469,21 +16614,48 @@ function tmCompressImage(file) {
 
     img.onload = () => {
 
-      const max = 1600;
-
-      const scale = Math.min(1, max / Math.max(img.width, img.height));
-
-      const canvas = document.createElement('canvas');
-
-      canvas.width = Math.round(img.width * scale);
-
-      canvas.height = Math.round(img.height * scale);
-
-      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-
       URL.revokeObjectURL(url);
 
-      resolve(canvas.toDataURL('image/jpeg', 0.8));
+      const limit = TM_MAX_FILE_BYTES - 8 * 1024;
+
+      const sizeOf = dataUrl => Math.ceil((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75);
+
+      let side = Math.min(1920, Math.max(img.width, img.height));
+
+      let best = '';
+
+      for (let round = 0; round < 8; round++) {
+
+        const scale = Math.min(1, side / Math.max(img.width, img.height));
+
+        const canvas = document.createElement('canvas');
+
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = '#fff';
+
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.imageSmoothingQuality = 'high';
+
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        for (const quality of [0.9, 0.82, 0.74, 0.66, 0.6]) {
+          best = canvas.toDataURL('image/jpeg', quality);
+          if (sizeOf(best) <= limit) return resolve(best);
+        }
+
+        side = Math.round(side * 0.85);
+
+      }
+
+      if (best && sizeOf(best) <= limit) return resolve(best);
+
+      reject(new Error('Foto terlalu besar. Maksimal 400 KB per foto.'));
 
     };
 
@@ -16801,12 +16973,12 @@ async function tmUploadWp(input) {
   input.value = '';
 
   if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
-    showToast('Dokumen WP harus berupa PDF.', 'error');
+        showToast('Dokumen WP/WO harus berupa PDF.', 'error');
     return;
   }
 
-  if (file.size > 10 * 1024 * 1024) {
-    showToast('Ukuran WP maksimal 10 MB.', 'error');
+    if (file.size > TM_MAX_FILE_BYTES) {
+    showToast('Ukuran WP/WO maksimal 400 KB. Perkecil PDF terlebih dahulu.', 'error');
     return;
   }
 
@@ -17211,6 +17383,36 @@ document.addEventListener('click', event => {
 
   }
 
+    if (action === 'doc-download') {
+
+    tmRunButton(button, 'Mengunduh...', async () => {
+      const result = await callServer('getWorkDocument', button.dataset.id);
+      tmDownload(result.base64, result.name, 'application/pdf');
+    });
+
+    return;
+
+  }
+
+  if (action === 'doc-delete') {
+
+    if (button.dataset.confirm !== '1') {
+      button.dataset.confirm = '1';
+      button.textContent = 'Yakin hapus? Klik lagi';
+      return;
+    }
+
+    tmRunButton(button, 'Menghapus...', async () => {
+      const result = await callServer('deleteWorkDocument', { id: button.dataset.id });
+      showToast(result.message);
+      tmState.busy = false;
+      await tmRefreshDetail();
+    });
+
+    return;
+
+  }
+
   if (action === 'wp-remove') {
 
     if (button.dataset.confirm !== '1') {
@@ -17314,9 +17516,17 @@ document.addEventListener('change', event => {
 
   }
 
-  if (target.matches('[data-tm-wp-input]')) {
+    if (target.matches('[data-tm-wp-input]')) {
 
     tmUploadWp(target);
+
+    return;
+
+  }
+
+  if (target.matches('[data-tm-doc-input]')) {
+
+    tmUploadDoc(target);
 
   }
 
