@@ -16101,20 +16101,20 @@ function tmFormSection(existing) {
 
       <div class="tm-fields" id="tmTeamFields" ${team && !existing.noTeam ? '' : 'hidden'}>
 
-                <div class="wk-notice" id="tmDivTeamNotice" ${existing && existing.noSupervisor ? '' : 'hidden'}>
+                <div class="wk-notice" id="tmDivTeamNotice" ${existing && existing.noHo ? '' : 'hidden'}>
                               ${data.workRole === 'MANAGER' ? 'Pekerjaan Tim' : 'Program Divisi'}: pilih personil dari Unit Anda
           untuk memantau progress pekerjaan. Tanpa Pengawas, tanpa Helper (HO), tanpa
           kondisi Padam dan tanpa dokumen WO/WP.
         </div>
 
-        <div id="tmSupervisorFields" ${existing && existing.noSupervisor ? 'hidden' : ''}>
+        <div id="tmSupervisorFields" ${existing && existing.noHo ? 'hidden' : ''}>
 
-                <div class="wk-notice" id="tmNoWpNotice" ${existing && existing.noWp && !existing.noSupervisor ? '' : 'hidden'}>
-          Work Order tim tanpa WP: tetap memakai Pengawas Pekerjaan, Pengawas K3
-          dan kondisi Padam, tetapi tidak memerlukan dokumen WP.
+                <div class="wk-notice" id="tmNoWpNotice" ${existing && existing.noSupervisor && !existing.noHo ? '' : 'hidden'}>
+          Work Order (Tim tanpa WP): tanpa Pengawas Pekerjaan, tanpa Pengawas K3
+          dan tanpa dokumen WP. Tetap memakai kondisi Padam dan Helper (HO).
         </div>
 
-        <div class="wk-notice" id="tmWpNotice" ${existing && existing.noWp ? 'hidden' : ''}>
+        <div class="wk-notice" id="tmWpNotice" ${existing && existing.noSupervisor ? 'hidden' : ''}>
                     ${data.workRole === 'STAFF_KHUSUS'
             ? 'Sebagai Staff Khusus, Anda membuat Work Order tim untuk divisi Anda dan tidak memerlukan dokumen WP.'
             : 'Work Order tim memakai kategori Pemeliharaan Rutin, Pemeliharaan Non Rutin, Emergency atau Survey, dan memerlukan dokumen WP (PDF). WP diunggah dari detail pekerjaan setelah disimpan.'}
@@ -16138,6 +16138,8 @@ function tmFormSection(existing) {
 
         </div>
 
+                <div id="tmPengawasFields" ${existing && existing.noSupervisor ? 'hidden' : ''}>
+
         <div>
           <span class="tm-role-label">Pengawas Pekerjaan (PP)</span>
           ${tmMemberRow('PP', first('PP'), false)}
@@ -16145,7 +16147,9 @@ function tmFormSection(existing) {
 
                 <div>
           <span class="tm-role-label">Pengawas K3 (PK3)</span>
-          ${tmMemberRow('PK3', first('PK3'), false)}
+                    ${tmMemberRow('PK3', first('PK3'), false)}
+        </div>
+
         </div>
 
         </div>
@@ -16167,7 +16171,7 @@ function tmFormSection(existing) {
 
         </div>
 
-                <div id="tmHoFields" ${existing && existing.noSupervisor ? 'hidden' : ''}>
+                <div id="tmHoFields" ${existing && existing.noHo ? 'hidden' : ''}>
 
           <label class="wt-label" for="tmHoCount">
             Kebutuhan Helper (HO)
@@ -16225,8 +16229,12 @@ function tmCollectTeam(form) {
 
     const role = row.dataset.tmRow;
 
-    // Divisi Tim: baris PP/PK3 yang disembunyikan tidak ikut dikirim.
-        if (noSupervisor && supervisors.contains(row)) return;
+        // Baris PP/PK3 yang disembunyikan (Program Divisi / WO tanpa WP) tidak ikut dikirim.
+    if (noSupervisor && supervisors.contains(row)) return;
+
+    const pengawas = form.querySelector('#tmPengawasFields');
+
+    if (pengawas && pengawas.hidden && pengawas.contains(row)) return;
 
     const hoBox = form.querySelector('#tmHoFields');
 
@@ -16254,7 +16262,7 @@ function tmCollectTeam(form) {
 
   return {
     members: members,
-        hoCount: noSupervisor ? 0 : Number(byId('tmHoCount') ? byId('tmHoCount').value || 0 : 0),
+        hoCount: (form.querySelector('#tmHoFields') || {}).hidden ? 0 : Number(byId('tmHoCount') ? byId('tmHoCount').value || 0 : 0),
     outage: outage ? outage.value : ''
   };
 
@@ -16324,7 +16332,7 @@ function tmFilterCategories(form) {
 function tmTypeLabel(work) {
 
     return work.noTeam ? 'Pekerjaan Divisi'
-    : work.noSupervisor ? (work.divisiName || work.divisiId ? 'Program Divisi (Tim)' : 'Pekerjaan Tim')
+        : work.noHo ? (work.divisiName || work.divisiId ? 'Program Divisi (Tim)' : 'Pekerjaan Tim')
     : work.noWp ? 'Work Order (Tim tanpa WP)'
     : 'Work Order (Tim)';
 
@@ -17921,8 +17929,8 @@ document.addEventListener('change', event => {
 
     const noWp = target.value === 'TimNoWp';
 
-    [['tmSupervisorFields', divTeam], ['tmHoFields', divTeam], ['tmDivTeamNotice', !divTeam],
-      ['tmNoWpNotice', !noWp], ['tmWpNotice', noWp]].forEach(pair => {
+        [['tmSupervisorFields', divTeam], ['tmHoFields', divTeam], ['tmDivTeamNotice', !divTeam],
+      ['tmPengawasFields', noWp], ['tmNoWpNotice', !noWp], ['tmWpNotice', noWp]].forEach(pair => {
       if (byId(pair[0])) byId(pair[0]).hidden = pair[1];
     });
 
