@@ -6203,7 +6203,9 @@ console.log('[WorkTrack] FormGuard loaded');
 
                         ${renderUnitPresence(data.presence)}
 
-      ${renderWorkload(data.workload)}
+            ${renderWorkload(data.workload)}
+
+      ${renderWellbeing(data.wellbeing)}
 
       <div class="dashboard-grid">
 
@@ -6335,7 +6337,60 @@ console.log('[WorkTrack] FormGuard loaded');
      RENDER ACTIVE WORKS
   ======================================== */
 
-      /* Beban kerja per pegawai (ikut filter dashboard). */
+        /* Wellbeing pegawai: program kesehatan & refreshing (bukan beban kerja). */
+  function renderWellbeing(w) {
+
+    if (!w) return '';
+
+    const people = w.people || [];
+
+    const max = Math.max(1, ...people.map(p => p.programs));
+
+    return `
+
+      <section class="wt-card dash-load dash-wellbeing">
+
+        <div class="section-header">
+          <h3>Wellbeing Pegawai</h3>
+          <small class="text-secondary">${w.programs} program · ${w.done} terlaksana · ${people.length} pegawai ikut</small>
+        </div>
+
+        <p class="text-small text-secondary dash-load-note">
+          Program kesehatan &amp; refreshing dari pekerjaan <b>Wellbeing Tim</b>. Tidak dihitung sebagai beban kerja.
+        </p>
+
+        ${people.length ? `
+          <div class="dash-load-list">
+            <div class="dash-load-row dash-load-head">
+              <span>Pegawai</span><span>Program diikuti</span><span>Terakhir</span>
+            </div>
+            ${people.map(p => `
+              <div class="dash-load-row" data-wellbeing-user="${escapeHtml(p.id)}">
+                <div class="dash-presence-who">
+                  <strong>${escapeHtml(p.name)}</strong>
+                  <small class="text-secondary">${escapeHtml([p.position, p.unit].filter(Boolean).join(' · '))}</small>
+                </div>
+                <div class="dash-load-cell">
+                  <b>${p.programs}</b><span class="dash-load-bar"><span style="width:${Math.round(p.programs / max * 100)}%;background:#DB2777"></span></span>
+                  <small class="text-secondary">${p.done} terlaksana</small>
+                </div>
+                <div class="dash-presence-who">
+                  <small>${escapeHtml(p.last)}</small>
+                  <small class="text-secondary">${escapeHtml([p.lastDate, p.lastStatus].filter(Boolean).join(' · '))}</small>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<p class="text-secondary">Belum ada program Wellbeing Tim pada filter ini.</p>`}
+
+      </section>
+
+    `;
+
+  }
+
+
+  /* Beban kerja per pegawai (ikut filter dashboard). */
   function renderWorkload(w) {
 
     if (!w) return '';
@@ -6360,7 +6415,7 @@ console.log('[WorkTrack] FormGuard loaded');
 
         <p class="text-small text-secondary dash-load-note">
           <b>Fisik</b>: jumlah hari kerja di Work Order (Tim), dengan atau tanpa WP. Beberapa pekerjaan di hari yang sama dihitung 1 hari.
-          <b>Administrasi</b>: jumlah pekerjaan Program Divisi (Tim). Pekerjaan pribadi tidak dihitung.
+                    <b>Administrasi</b>: jumlah pekerjaan Program Divisi (Tim) dan Pekerjaan Tim (Manager). Pekerjaan pribadi dan Wellbeing Tim tidak dihitung.
         </p>
 
         ${people.length ? `
@@ -13992,6 +14047,12 @@ document.addEventListener('submit', async event => {
 
         payload.team = tmCollectTeam(form);
 
+            } else if (typeInput && typeInput.value === 'Wellbeing') {
+
+        payload.workType = 'Wellbeing';
+
+        payload.team = tmCollectTeam(form);
+
       } else if (typeInput && typeInput.value === 'DivisiTim') {
 
         payload.workType = 'DivisiTim';
@@ -16427,7 +16488,7 @@ function tmFormSection(existing) {
 
   if (existing && !team) return '';
 
-    if (!existing && !data.canCreateTeamWork && !data.canCreateDivTeam) return '';
+        if (!existing && !data.canCreateTeamWork && !data.canCreateDivTeam && !data.canCreateWellbeing) return '';
 
   const members = team ? existing.team || [] : [];
 
@@ -16441,7 +16502,7 @@ function tmFormSection(existing) {
 
       ${existing ? `
 
-                <input type="hidden" name="workType" value="${existing.noTeam ? 'Divisi' : existing.noSupervisor ? 'DivisiTim' : 'Tim'}">
+                                <input type="hidden" name="workType" value="${existing.noTeam ? 'Divisi' : existing.wellbeing ? 'Wellbeing' : existing.noSupervisor ? 'DivisiTim' : 'Tim'}">
 
         <label class="wt-label">${tmTypeLabel(existing)}</label>
 
@@ -16473,7 +16534,14 @@ function tmFormSection(existing) {
           ${data.canCreateDivTeam ? `
             <label class="wk-choice">
               <input type="radio" name="workType" value="DivisiTim">
-              <span>${data.workRole === 'MANAGER' ? 'Pekerjaan Tim' : 'Program Divisi (Tim)'}</span>
+                            <span>${data.workRole === 'MANAGER' ? 'Pekerjaan Tim' : 'Program Divisi (Tim)'}</span>
+            </label>
+          ` : ''}
+
+          ${data.canCreateWellbeing ? `
+            <label class="wk-choice">
+              <input type="radio" name="workType" value="Wellbeing">
+              <span>Wellbeing Tim</span>
             </label>
           ` : ''}
 
@@ -16483,7 +16551,12 @@ function tmFormSection(existing) {
 
       <div class="tm-fields" id="tmTeamFields" ${team && !existing.noTeam ? '' : 'hidden'}>
 
-                <div class="wk-notice" id="tmDivTeamNotice" ${existing && existing.noHo ? '' : 'hidden'}>
+                                <div class="wk-notice" id="tmWellbeingNotice" ${existing && existing.wellbeing ? '' : 'hidden'}>
+          Wellbeing Tim: program kesehatan &amp; refreshing pegawai. Pilih personil yang ikut.
+          Tanpa Pengawas, Helper (HO), kondisi Padam dan WP. Tidak dihitung sebagai beban kerja.
+        </div>
+
+                <div class="wk-notice" id="tmDivTeamNotice" ${existing && existing.noHo && !existing.wellbeing ? '' : 'hidden'}>
                               ${data.workRole === 'MANAGER' ? 'Pekerjaan Tim' : 'Program Divisi'}: pilih personil dari Unit Anda
           untuk memantau progress pekerjaan. Tanpa Pengawas, tanpa Helper (HO), tanpa
           kondisi Padam dan tanpa dokumen WO/WP.
@@ -16594,7 +16667,7 @@ function tmFormIsTeam(form) {
   const checked = form.querySelector('[name="workType"]:checked') ||
     form.querySelector('input[type="hidden"][name="workType"]');
 
-            return !!checked && ['Tim', 'TimNoWp', 'Divisi', 'DivisiTim'].includes(checked.value);
+                        return !!checked && ['Tim', 'TimNoWp', 'Divisi', 'DivisiTim', 'Wellbeing'].includes(checked.value);
 
 }
 
@@ -16713,7 +16786,8 @@ function tmFilterCategories(form) {
 
 function tmTypeLabel(work) {
 
-    return work.noTeam ? 'Pekerjaan Divisi'
+        return work.noTeam ? 'Pekerjaan Divisi'
+        : work.wellbeing ? 'Wellbeing Tim'
         : work.noHo ? (work.divisiName || work.divisiId ? 'Program Divisi (Tim)' : 'Pekerjaan Tim')
     : work.noWp ? 'Work Order (Tim tanpa WP)'
     : 'Work Order (Tim)';
@@ -18393,18 +18467,27 @@ document.addEventListener('change', event => {
 
     const fields = byId('tmTeamFields');
 
-                    if (fields) fields.hidden = !['Tim', 'TimNoWp', 'DivisiTim'].includes(target.value);
+                                        if (fields) fields.hidden = !['Tim', 'TimNoWp', 'DivisiTim', 'Wellbeing'].includes(target.value);
 
-    const divTeam = target.value === 'DivisiTim';
+    const wellbeing = target.value === 'Wellbeing';
+
+    const divTeam = target.value === 'DivisiTim' || wellbeing;
 
     const noWp = target.value === 'TimNoWp';
 
-        [['tmSupervisorFields', divTeam], ['tmHoFields', divTeam], ['tmDivTeamNotice', !divTeam],
+                [['tmSupervisorFields', divTeam], ['tmHoFields', divTeam], ['tmDivTeamNotice', !divTeam || wellbeing],
+      ['tmWellbeingNotice', !wellbeing],
       ['tmPengawasFields', noWp], ['tmNoWpNotice', !noWp], ['tmWpNotice', noWp]].forEach(pair => {
       if (byId(pair[0])) byId(pair[0]).hidden = pair[1];
     });
 
-    tmFilterCategories(target.form);
+        tmFilterCategories(target.form);
+
+    // Wellbeing Tim: pilih otomatis kategori Wellbeing bila tersedia.
+    const catSelect = target.form.querySelector('#wkCategory');
+    const wbCat = wellbeing && catSelect && (wkState.data.categories || [])
+      .find(item => item.wo && String(item.name || '').trim().toLowerCase() === 'wellbeing');
+    if (wbCat) catSelect.value = wbCat.id;
 
     return;
 
@@ -22793,9 +22876,10 @@ function orgStructureView() {
           <h3 style="margin-top:0">Tambah Perusahaan</h3>
           <div class="org-inline">
             <input class="wt-input" id="orgNewCompany" maxlength="120" placeholder="Nama perusahaan / organisasi">
-            <button type="button" class="wt-btn wt-btn-primary" data-org="company-add">Tambah</button>
+                        <button type="button" class="wt-btn wt-btn-primary" data-org="company-add">Tambah</button>
           </div>
-        </section>` : ''}
+        </section>
+        ${orgCleanupCard()}` : ''}
       <section class="wt-card">
         <h3 style="margin-top:0">Struktur Organisasi</h3>
         <p class="text-secondary text-small" style="margin-top:0">
@@ -22808,6 +22892,72 @@ function orgStructureView() {
       </section>
     </div>
   `;
+
+}
+
+
+/* Super Admin: bersihkan data terhapus (> 30 hari), data yatim & file Drive tak terpakai. */
+function orgCleanupCard() {
+
+  const r = orgState.cleanup;
+
+  const rows = r ? Object.keys(r.rows || {}) : [];
+
+  return `
+    <section class="wt-card" id="orgCleanup">
+      <h3 style="margin-top:0">Bersihkan Data</h3>
+      <p class="text-secondary text-small" style="margin-top:0">
+        Menghapus permanen data yang sudah dihapus lebih dari 30 hari (pekerjaan, task, foto, lampiran, personil, SPPD, reminder),
+        data yang tidak lagi terhubung ke pekerjaan, notifikasi terbaca lebih dari 30 hari, serta memindahkan file Drive yang tidak terpakai ke Sampah.
+        Periksa dulu jumlahnya sebelum membersihkan.
+      </p>
+      ${r ? `
+        <div class="wk-notice" style="margin-bottom:10px">
+          ${escapeHtml(r.message)}
+          ${rows.length ? `<ul style="margin:6px 0 0 18px;padding:0">${rows.map(k => `<li>${escapeHtml(k)}: ${Number(r.rows[k])}</li>`).join('')}${r.files ? `<li>File Drive: ${Number(r.files)}</li>` : ''}</ul>` : ''}
+        </div>` : ''}
+      <div class="org-inline">
+        <button type="button" class="wt-btn wt-btn-outline" data-org="cleanup-check">
+          <i data-lucide="search"></i> Periksa
+        </button>
+        ${r && !r.apply && (r.total || r.files) ? `
+          <button type="button" class="wt-btn wt-btn-primary wk-danger" data-org="cleanup-run">
+            <i data-lucide="trash-2"></i> Bersihkan Sekarang
+          </button>` : ''}
+      </div>
+    </section>
+  `;
+
+}
+
+
+async function orgCleanup(apply, button) {
+
+  if (orgState.loading) return;
+
+  orgState.loading = true;
+
+  if (button) button.disabled = true;
+
+  try {
+
+    orgState.cleanup = await callServer('cleanupData', { apply: apply });
+
+    if (apply) showToast(orgState.cleanup.message);
+
+    orgRender();
+
+  } catch (error) {
+
+    showToast(error.message, 'error');
+
+    if (button) button.disabled = false;
+
+  } finally {
+
+    orgState.loading = false;
+
+  }
 
 }
 
@@ -22933,9 +23083,17 @@ document.addEventListener('click', event => {
 
   switch (action) {
 
-    case 'tab':
+        case 'tab':
       orgState.tab = button.dataset.tab;
       orgRender();
+      break;
+
+    case 'cleanup-check':
+      orgCleanup(false, button);
+      break;
+
+    case 'cleanup-run':
+      orgCleanup(true, button);
       break;
 
     case 'cancel':
