@@ -16254,18 +16254,12 @@ function tmDetailSection(detail) {
 
       <h3>Berita Acara</h3>
 
-      <p class="text-small text-secondary" style="margin:0">
-        Semua task sudah selesai (100%). Berita Acara berisi data
-        pekerjaan, personil, rincian task dan foto dokumentasi.
+            <p class="text-small text-secondary" style="margin:0">
+        Semua task sudah selesai (100%). Pilih dokumentasi, lampiran dan
+        penandatangan, lalu buat PDF Berita Acara.
       </p>
 
-      <div class="tm-actions">
-        <button type="button" class="wt-btn wt-btn-primary"
-          data-tm-act="ba" data-id="${escapeHtml(w.id)}">
-          <i data-lucide="file-down"></i>
-          Download Berita Acara (PDF)
-        </button>
-      </div>
+      ${tmBaForm(detail)}
 
     </div>
 
@@ -16381,6 +16375,241 @@ function tmDetailSection(detail) {
     ${tmWaBox(w)}
 
   `;
+
+}
+
+
+/* ==========================================
+   FORM BERITA ACARA
+   Pilih foto dokumentasi, lampiran PDF (WP/WO &
+   Lampiran) dan penandatangan. Lampiran PDF
+   digabung di browser setelah halaman BA.
+========================================== */
+
+function tmBaDefaultSigners(w) {
+
+  const team = w.team || [];
+
+  const first = role => (team.find(item => item.role === role) || {}).name || '';
+
+  return tmIsTeam(w)
+    ? [
+        { label: 'Pengawas Pekerjaan', name: first('PP') },
+        { label: 'Pengawas K3', name: first('PK3') },
+        { label: 'Mengetahui, ' + (w.position && w.position !== 'Jabatan belum diatur' ? w.position : 'Atasan'), name: w.ownerName || '' }
+      ]
+    : [
+        { label: 'Pelaksana', name: w.ownerName || '' },
+        { label: 'Mengetahui, Atasan Langsung', name: '' }
+      ];
+
+}
+
+
+function tmBaSignerRow(s) {
+
+  return `
+    <div class="tm-ba-signer" style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+      <input class="wt-input" data-ba-label maxlength="80" placeholder="Sebagai (mis. Pengawas K3)"
+        value="${escapeHtml(s.label || '')}" style="flex:1;min-width:140px">
+      <input class="wt-input" data-ba-name maxlength="100" placeholder="Nama penandatangan"
+        list="tmBaNames" value="${escapeHtml(s.name || '')}" style="flex:1;min-width:140px">
+      <button type="button" class="wt-btn wt-btn-outline wk-danger" data-tm-act="ba-signer-remove"
+        title="Hapus penandatangan"><i data-lucide="x"></i></button>
+    </div>
+  `;
+
+}
+
+
+function tmBaForm(detail) {
+
+  const w = detail.work;
+
+  const photos = [];
+
+  (detail.tasks || []).forEach(task => (task.photos || []).forEach(photo =>
+    photos.push({ id: photo.id, caption: task.name + (photo.caption ? ' - ' + photo.caption : '') })));
+
+  const files = [
+    ...(w.wp ? [{ kind: 'wp', id: w.id, name: w.wp.name, label: 'WP/WO' }] : []),
+    ...(w.docs || []).map(d => ({ kind: 'doc', id: d.id, name: d.name, label: 'Lampiran' }))
+  ];
+
+  // Nama penandatangan: personil pekerjaan + pegawai satu unit.
+  const names = Array.from(new Set([
+    ...(w.team || []).map(item => item.name),
+    w.ownerName,
+    ...(((typeof wkState !== 'undefined' && wkState.data && wkState.data.users) || []).map(u => u.name))
+  ].filter(Boolean)));
+
+  return `
+
+    <form id="tmBaForm" data-id="${escapeHtml(w.id)}" style="margin-top:10px">
+
+      <label class="wt-label" for="tmBaNumber">Nomor Berita Acara (opsional)</label>
+      <input class="wt-input" id="tmBaNumber" maxlength="80" placeholder="mis. 001/BA/ULTG/XII/2026">
+
+      <h4 style="margin:14px 0 6px">Dokumentasi foto (${photos.length})</h4>
+      ${photos.length ? `
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          ${photos.map(p => `
+            <label style="width:110px;font-size:11px;cursor:pointer">
+              <img data-tm-photo="${escapeHtml(p.id)}" alt="" style="width:110px;height:80px;object-fit:cover;border-radius:6px;display:block;background:#eee">
+              <input type="checkbox" data-ba-photo="${escapeHtml(p.id)}" checked>
+              ${escapeHtml(p.caption)}
+            </label>
+          `).join('')}
+        </div>
+      ` : '<p class="text-small text-secondary" style="margin:0">Belum ada foto task.</p>'}
+
+      <h4 style="margin:14px 0 6px">Lampiran dokumen PDF</h4>
+      ${files.length ? files.map(f => `
+        <label class="md-checkbox" style="display:block">
+          <input type="checkbox" data-ba-file="${escapeHtml(f.kind)}" data-ba-file-id="${escapeHtml(f.id)}"
+            data-ba-file-name="${escapeHtml(f.name)}" checked>
+          ${escapeHtml(f.label)}: ${escapeHtml(f.name)}
+        </label>
+      `).join('') : '<p class="text-small text-secondary" style="margin:0">Belum ada file PDF di pekerjaan ini.</p>'}
+
+      <h4 style="margin:14px 0 6px">Penandatangan</h4>
+      <datalist id="tmBaNames">${names.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
+      <div id="tmBaSigners">${tmBaDefaultSigners(w).map(tmBaSignerRow).join('')}</div>
+      <div class="tm-actions">
+        <button type="button" class="wt-btn wt-btn-outline" data-tm-act="ba-signer-add">
+          <i data-lucide="user-plus"></i> Tambah penandatangan
+        </button>
+        <button type="button" class="wt-btn wt-btn-primary" data-tm-act="ba" data-id="${escapeHtml(w.id)}">
+          <i data-lucide="file-down"></i> Buat PDF Berita Acara
+        </button>
+      </div>
+
+    </form>
+
+  `;
+
+}
+
+
+document.addEventListener('submit', event => {
+
+  if (event.target && event.target.id === 'tmBaForm') event.preventDefault();
+
+});
+
+
+/* Pustaka penggabung PDF dimuat saat dibutuhkan saja. */
+function tmLoadPdfLib() {
+
+  if (window.PDFLib) return Promise.resolve(window.PDFLib);
+
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+    script.onload = () => window.PDFLib ? resolve(window.PDFLib) : reject(new Error('pdf-lib'));
+        script.onerror = () => reject(new Error('pdf-lib'));
+    setTimeout(() => reject(new Error('pdf-lib timeout')), 15000);
+    document.head.appendChild(script);
+  });
+
+}
+
+
+function tmBase64ToBytes(base64) {
+
+  const binary = atob(base64);
+
+  const bytes = new Uint8Array(binary.length);
+
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+
+  return bytes;
+
+}
+
+
+function tmBytesToBase64(bytes) {
+
+  let binary = '';
+
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+
+  return btoa(binary);
+
+}
+
+
+async function tmGenerateBa(workId) {
+
+  const form = byId('tmBaForm');
+
+  const options = {};
+
+  const files = [];
+
+  if (form) {
+
+    options.number = byId('tmBaNumber').value;
+
+    options.photoIds = Array.from(form.querySelectorAll('[data-ba-photo]'))
+      .filter(input => input.checked).map(input => input.dataset.baPhoto);
+
+    form.querySelectorAll('[data-ba-file]').forEach(input => {
+      if (input.checked) files.push({ kind: input.dataset.baFile, id: input.dataset.baFileId, name: input.dataset.baFileName });
+    });
+
+    options.docs = files.map(f => f.name);
+
+    options.signers = Array.from(form.querySelectorAll('.tm-ba-signer')).map(row => ({
+      label: row.querySelector('[data-ba-label]').value,
+      name: row.querySelector('[data-ba-name]').value
+    })).filter(s => s.label.trim() || s.name.trim());
+
+  }
+
+  const result = await callServer('getBeritaAcara', workId, options);
+
+  if (!files.length) {
+    tmDownload(result.base64, result.name, 'application/pdf');
+    showToast('Berita Acara diunduh.');
+    return;
+  }
+
+  const attachments = [];
+
+  for (const f of files) {
+    const data = f.kind === 'wp'
+      ? await callServer('getWorkPermit', f.id)
+      : await callServer('getWorkDocument', f.id);
+    attachments.push(data);
+  }
+
+  try {
+
+    const PDFLib = await tmLoadPdfLib();
+
+    const merged = await PDFLib.PDFDocument.load(tmBase64ToBytes(result.base64));
+
+    for (const file of attachments) {
+      const src = await PDFLib.PDFDocument.load(tmBase64ToBytes(file.base64), { ignoreEncryption: true });
+      const pages = await merged.copyPages(src, src.getPageIndices());
+      pages.forEach(page => merged.addPage(page));
+    }
+
+    tmDownload(tmBytesToBase64(await merged.save()), result.name, 'application/pdf');
+
+    showToast('Berita Acara beserta ' + attachments.length + ' lampiran diunduh.');
+
+  } catch (error) {
+
+    // Penggabungan gagal (mis. offline): unduh terpisah.
+    tmDownload(result.base64, result.name, 'application/pdf');
+    attachments.forEach(file => tmDownload(file.base64, file.name, 'application/pdf'));
+    showToast('Berita Acara dan lampiran diunduh sebagai file terpisah.');
+
+  }
 
 }
 
@@ -17432,13 +17661,34 @@ document.addEventListener('click', event => {
 
   }
 
-  if (action === 'ba') {
+    if (action === 'ba') {
 
-    tmRunButton(button, 'Membuat PDF...', async () => {
-      const result = await callServer('getBeritaAcara', button.dataset.id);
-      tmDownload(result.base64, result.name, 'application/pdf');
-      showToast('Berita Acara diunduh.');
-    });
+    tmRunButton(button, 'Membuat PDF...', () => tmGenerateBa(button.dataset.id));
+
+    return;
+
+  }
+
+  if (action === 'ba-signer-add') {
+
+    const box = byId('tmBaSigners');
+
+    if (box && box.querySelectorAll('.tm-ba-signer').length < 6) {
+      box.insertAdjacentHTML('beforeend', tmBaSignerRow({ label: '', name: '' }));
+      if (window.lucide) lucide.createIcons();
+    } else {
+      showToast('Penandatangan maksimal 6 orang.', 'error');
+    }
+
+    return;
+
+  }
+
+  if (action === 'ba-signer-remove') {
+
+    const row = button.closest('.tm-ba-signer');
+
+    if (row) row.remove();
 
     return;
 
