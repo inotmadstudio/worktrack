@@ -20630,8 +20630,8 @@ function drawAccessUsers(data) {
         }
 
         if (user.role !== 'Admin' || data.isSuper) {
-          actions += user.role === 'Admin Unit'
-            ? button('make-user', user.id, 'Cabut Admin Unit', '')
+                    actions += user.role === 'Admin Unit'
+            ? button('make-unit-admin', user.id, 'Ubah Unit Admin', '') + button('make-user', user.id, 'Cabut Admin Unit', '')
             : user.role !== 'Admin'
               ? button('make-unit-admin', user.id, 'Jadikan Admin Unit', '')
               : '';
@@ -20670,7 +20670,9 @@ function drawAccessUsers(data) {
           </span>
 
           ${user.adminLevel && user.adminLevel !== 'User'
-            ? `<span class="ac-pill admin">${escapeHtml({'Super Admin':'Super Admin','Admin':'Admin Perusahaan','Admin Unit':'Admin Unit'}[user.adminLevel] || user.adminLevel)}</span>` : ''}
+                        ? `<span class="ac-pill admin">${escapeHtml({'Super Admin':'Super Admin','Admin':'Admin Perusahaan','Admin Unit':'Admin Unit'}[user.adminLevel] || user.adminLevel)}</span>` : ''}
+
+          ${user.adminUnit ? `<small>Admin untuk: ${escapeHtml(user.adminUnit)}</small>` : ''}
 
           ${data.isSuper && user.companyName
             ? `<small>${escapeHtml(user.companyName)}</small>` : ''}
@@ -20850,9 +20852,87 @@ const AC_CONFIRM = {
 };
 
 
+/* Pilihan unit untuk Administrator Unit: Unit, Sub Unit, Sub-Sub Unit (berurutan pohon). */
+function acUnitOptions(companyId, selected) {
+
+  const units = (acState.data.units || []).filter(u => u.companyId === companyId);
+
+  const ids = new Set(units.map(u => u.id));
+
+  const out = [];
+
+  const walk = (parentId, guard) => {
+    if (guard > 5) return;
+    units.filter(u => (u.parentId && ids.has(u.parentId) ? u.parentId : '') === parentId)
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .forEach(u => { out.push(u); walk(u.id, guard + 1); });
+  };
+
+  walk('', 0);
+
+  if (!out.length) return '<option value="">Belum ada unit</option>';
+
+  return out.map(u => `<option value="${escapeHtml(u.id)}" ${u.id === selected ? 'selected' : ''}>${
+    escapeHtml(String.fromCharCode(160, 160, 160).repeat(u.level) + (u.level ? '↳ ' : '') + u.name + ' (' + u.levelName + ')')
+  }</option>`).join('');
+
+}
+
+
+function openUnitAdminForm(user) {
+
+  const companies = acState.data.companies || [];
+
+  const unitCompany = (acState.data.units || []).find(u => u.id === user.adminUnitId);
+
+  const companyId = user.companyId || (unitCompany ? unitCompany.companyId : '') || (companies[0] ? companies[0].id : '');
+
+  acOpenModal('Administrator Unit', `
+
+    <div class="um-form">
+
+      <p>
+        <strong>${escapeHtml(user.name)}</strong><br>
+        <span class="text-secondary">${escapeHtml(user.email)}</span>
+      </p>
+
+      <p class="text-secondary">Pilih perusahaan dan Unit / Sub Unit / Sub-Sub Unit yang dikelola.
+        Administrator Unit juga mengelola sub unit di bawahnya.</p>
+
+      <label class="wt-label" for="acAdminCompany">Perusahaan</label>
+      <select class="wt-input" id="acAdminCompany" ${user.companyId ? 'disabled' : ''}>
+        ${companies.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === companyId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+      </select>
+
+      <label class="wt-label" for="acAdminUnit">Unit / Sub Unit / Sub-Sub Unit</label>
+      <select class="wt-input" id="acAdminUnit">${acUnitOptions(companyId, user.adminUnitId)}</select>
+
+      <div id="acFormError" class="um-error"></div>
+
+      <div class="um-form-actions">
+        <button type="button" class="wt-btn wt-btn-outline" data-ac="close">
+          Batal
+        </button>
+        <button type="button" class="wt-btn wt-btn-primary"
+          data-ac="confirm" data-action-type="make-unit-admin"
+          data-id="${escapeHtml(user.id)}">
+          Simpan
+        </button>
+      </div>
+
+    </div>
+
+  `);
+
+}
+
+
 function openAccessConfirm(action, userId) {
 
   const user = (acState.data.users || []).find(u => u.id === userId);
+
+  if (user && action === 'make-unit-admin') return openUnitAdminForm(user);
+
 
   if (!user || !AC_CONFIRM[action]) return;
 
@@ -20899,9 +20979,14 @@ async function runAccessAction(action, userId, button) {
 
   try {
 
+        const unitSelect = action === 'make-unit-admin' ? byId('acAdminUnit') : null;
+
+    if (unitSelect && !unitSelect.value) throw new Error('Pilih Unit / Sub Unit / Sub-Sub Unit.');
+
     const result = await callServer('setUserAccess', {
       userId: userId,
-      action: action
+      action: action,
+      unitId: unitSelect ? unitSelect.value : ''
     });
 
     if (result.tempPin) {
@@ -21020,6 +21105,16 @@ document.addEventListener('click', event => {
       runAccessAction(button.dataset.actionType, button.dataset.id, button);
       break;
 
+  }
+
+});
+
+
+document.addEventListener('change', event => {
+
+  if (event.target.id === 'acAdminCompany') {
+    const select = byId('acAdminUnit');
+    if (select) select.innerHTML = acUnitOptions(event.target.value, '');
   }
 
 });
@@ -21320,13 +21415,41 @@ function orgFirstUnit(companyId) {
 }
 
 
+/* Urutan pohon: Unit, lalu Sub Unit & Sub-Sub Unit di bawahnya. */
+function orgTreeOrder(units) {
+
+  const ids = new Set(units.map(u => u.id));
+
+  const out = [];
+
+  const walk = (parentId, guard) => {
+    if (guard > 5) return;
+    units.filter(u => (u.parentId && ids.has(u.parentId) ? u.parentId : '') === parentId)
+      .forEach(u => { out.push(u); walk(u.id, guard + 1); });
+  };
+
+  walk('', 0);
+
+  return out;
+
+}
+
+
+function orgUnitLabel(u) {
+
+  return (u.level ? String.fromCharCode(160, 160).repeat(u.level) + '↳ ' : '') + u.name +
+    (u.level ? ' (' + u.levelName + ')' : '');
+
+}
+
+
 function orgUnitOptions(companyId, selected) {
 
-  const units = orgState.data.units.filter(u => u.companyId === companyId && u.active);
+  const units = orgTreeOrder(orgState.data.units.filter(u => u.companyId === companyId && u.active));
 
   if (!units.length) return '<option value="">Belum ada unit</option>';
 
-  return units.map(u => `<option value="${escapeHtml(u.id)}" ${u.id === selected ? 'selected' : ''}>${escapeHtml(u.name)}</option>`).join('');
+  return units.map(u => `<option value="${escapeHtml(u.id)}" ${u.id === selected ? 'selected' : ''}>${escapeHtml(orgUnitLabel(u))}</option>`).join('');
 
 }
 
@@ -21335,7 +21458,11 @@ function orgDivisiOptions(unitId, selected) {
 
   const divisions = orgState.data.divisions.filter(x => x.unitId === unitId && x.active);
 
-  return '<option value="">— Level Unit (Manager Unit / Staff) —</option>' +
+    const unit = orgState.data.units.find(u => u.id === unitId);
+
+  const level = unit && unit.levelName ? unit.levelName : 'Unit';
+
+  return `<option value="">— Level ${level} (Manager / Staff Manager) —</option>` +
     divisions.map(x => `<option value="${escapeHtml(x.id)}" ${x.id === selected ? 'selected' : ''}>${escapeHtml(x.name)}</option>`).join('');
 
 }
@@ -21349,7 +21476,7 @@ function orgAssignView() {
 
   const assign = d.assign || { units: [], people: [] };
 
-  const units = d.units.filter(u => assign.units.indexOf(u.id) > -1);
+    const units = orgTreeOrder(d.units.filter(u => assign.units.indexOf(u.id) > -1));
 
   const firstUnit = units[0] ? units[0].id : '';
 
@@ -21361,8 +21488,9 @@ function orgAssignView() {
         <h3 style="margin-top:0">Tetapkan Jabatan & Role</h3>
         <p class="text-secondary text-small" style="margin-top:0">
           Langsung berlaku tanpa antre persetujuan. Riwayat jabatan sebelumnya tetap tersimpan.
-          Role: <b>Manager Unit</b> (melihat semua unit perusahaannya), <b>Leader</b> (membuat Work Order tim),
-          <b>Staff Khusus</b> (membuat Work Order tim di divisinya tanpa dokumen WP; wajib memilih divisi) dan <b>Staff</b>.
+                    Role berlaku di setiap level (Unit, Sub Unit, Sub-Sub Unit): <b>Manager</b> dan <b>Staff</b> tanpa divisi (Staff Manager),
+          <b>Leader</b> (Leader Divisi, membuat Work Order tim), <b>Staff Khusus</b> (membuat Work Order tim di divisinya tanpa dokumen WP)
+          dan <b>Staff</b> dengan divisi (Staff Divisi). Pekerjaan tim terlihat di unitnya sendiri beserta sub unit di bawahnya.
         </p>
         <form class="org-form" id="orgAssignForm">
           <div>
@@ -21375,7 +21503,7 @@ function orgAssignView() {
           <div>
             <label class="wt-label" for="orgAssignUnit">Unit</label>
             <select class="wt-input" id="orgAssignUnit" name="unitId" required>
-              ${units.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)}${d.me.isSuper ? ' — ' + escapeHtml(companyName(u.companyId)) : ''}</option>`).join('')}
+                            ${units.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(orgUnitLabel(u))}${d.me.isSuper ? ' — ' + escapeHtml(companyName(u.companyId)) : ''}</option>`).join('')}
             </select>
           </div>
           <div>
@@ -21520,7 +21648,8 @@ function orgStructureView() {
       <section class="wt-card">
         <h3 style="margin-top:0">Struktur Organisasi</h3>
         <p class="text-secondary text-small" style="margin-top:0">
-          Perusahaan → Unit (Manager Unit & Staff) → Divisi (Leader, Staff Khusus & Staff). Antar perusahaan tidak saling melihat data.
+                    Perusahaan → Unit → Sub Unit → Sub-Sub Unit. Setiap level punya Manager & Staff Manager, serta Divisi (Leader Divisi & Staff Divisi).
+          Pekerjaan tim terlihat di unitnya sendiri beserta sub unit di bawahnya. Antar perusahaan tidak saling melihat data.
         </p>
         <div class="org-tree">
           ${companies.map(c => orgCompanyBlock(c)).join('') || '<p class="text-secondary">Belum ada perusahaan.</p>'}
@@ -21536,7 +21665,11 @@ function orgCompanyBlock(c) {
 
   const d = orgState.data;
 
-  const units = d.units.filter(u => u.companyId === c.id);
+    const units = d.units.filter(u => u.companyId === c.id);
+
+  const ids = new Set(units.map(u => u.id));
+
+  const roots = units.filter(u => !u.parentId || !ids.has(u.parentId));
 
   return `
     <div class="org-company">
@@ -21550,10 +21683,30 @@ function orgCompanyBlock(c) {
           ${c.manage ? `<button type="button" class="wt-btn wt-btn-outline" data-org="toggle" data-kind="company" data-id="${escapeHtml(c.id)}">${c.active ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''}
         </div>
       </div>
-      ${units.map(u => `
+      ${roots.map(u => orgUnitBlock(u, units)).join('')}
+      ${c.rename ? `
+        <div class="org-inline">
+          <input class="wt-input" data-org-new-unit="${escapeHtml(c.id)}" maxlength="120" placeholder="Unit baru">
+          <button type="button" class="wt-btn wt-btn-outline" data-org="unit-add" data-id="${escapeHtml(c.id)}">Tambah Unit</button>
+        </div>` : ''}
+    </div>
+  `;
+
+}
+
+
+function orgUnitBlock(u, units, guard) {
+
+  const d = orgState.data;
+
+  const children = (guard || 0) < 3 ? units.filter(x => x.parentId === u.id) : [];
+
+  const childName = u.level === 0 ? 'Sub Unit' : 'Sub-Sub Unit';
+
+  return `
         <div class="org-unit">
           <div class="org-item" style="border:0;padding:4px 0">
-            <div><strong>${escapeHtml(u.name)}</strong>${u.active ? '' : ' <small>Nonaktif</small>'}</div>
+            <div><strong>${escapeHtml(u.name)}</strong> <small class="text-secondary">${escapeHtml(u.levelName || 'Unit')}</small>${u.active ? '' : ' <small>Nonaktif</small>'}</div>
             <div class="org-actions">
               ${u.rename ? `<button type="button" class="wt-btn wt-btn-outline" data-org="rename" data-kind="unit" data-id="${escapeHtml(u.id)}">Ganti Nama</button>` : ''}
               ${u.manage ? `<button type="button" class="wt-btn wt-btn-outline" data-org="toggle" data-kind="unit" data-id="${escapeHtml(u.id)}">${u.active ? 'Nonaktifkan' : 'Aktifkan'}</button>` : ''}
@@ -21569,14 +21722,13 @@ function orgCompanyBlock(c) {
               <input class="wt-input" data-org-new-divisi="${escapeHtml(u.id)}" maxlength="120" placeholder="Divisi baru di ${escapeHtml(u.name)}">
               <button type="button" class="wt-btn wt-btn-outline" data-org="divisi-add" data-id="${escapeHtml(u.id)}">Tambah Divisi</button>
             </div>` : ''}
-        </div>`).join('')}
-      ${c.rename ? `
-        <div class="org-inline">
-          <input class="wt-input" data-org-new-unit="${escapeHtml(c.id)}" maxlength="120" placeholder="Unit baru">
-          <button type="button" class="wt-btn wt-btn-outline" data-org="unit-add" data-id="${escapeHtml(c.id)}">Tambah Unit</button>
-        </div>` : ''}
-    </div>
-  `;
+        ${u.addChild ? `
+            <div class="org-inline">
+              <input class="wt-input" data-org-new-sub="${escapeHtml(u.id)}" maxlength="120" placeholder="${childName} baru di ${escapeHtml(u.name)}">
+              <button type="button" class="wt-btn wt-btn-outline" data-org="sub-add" data-id="${escapeHtml(u.id)}">Tambah ${childName}</button>
+            </div>` : ''}
+          ${children.map(x => orgUnitBlock(x, units, (guard || 0) + 1)).join('')}
+        </div>`;
 
 }
 
@@ -21668,6 +21820,12 @@ document.addEventListener('click', event => {
     case 'unit-add': {
       const input = orgFind('orgNewUnit', id);
       orgRun('saveUnit', { companyId: id, name: input ? input.value : '' }, button);
+      break;
+    }
+
+    case 'sub-add': {
+      const input = orgFind('orgNewSub', id);
+      orgRun('saveUnit', { parentId: id, name: input ? input.value : '' }, button);
       break;
     }
 
