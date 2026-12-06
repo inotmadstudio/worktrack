@@ -11484,7 +11484,7 @@ function renderWKPage() {
             ${wkOption('all','Semua Kategori',f.category)}
 
             ${data.categories
-              .filter(item => f.type === 'all' || (f.type === 'Tim' ? !!item.wo : !item.wo))
+              .filter(item => f.type !== 'Tim' || !!item.wo)
               .map(item =>
 
               wkOption(item.id,item.name,f.category)
@@ -12170,9 +12170,11 @@ function openWKForm(id = '') {
   };
 
 
+    // Kategori Tim yang belum disetujui belum bisa dipakai.
   const categories = data.categories.filter(item =>
 
-    item.active || item.id === work.categoryId
+    (item.active && (!item.wo || !item.approval || item.approval === 'Disetujui')) ||
+    item.id === work.categoryId
 
   );
 
@@ -13597,9 +13599,9 @@ document.addEventListener('change', event => {
       wkState.filters.divisi = 'all';
       renderWKPage();
     } else if (field === 'type') {
-      // Kategori mengikuti tipe: Tim = kategori tim, Pribadi = kategori pribadi.
+            // Tim = hanya kategori tim; Pribadi boleh kategori pribadi maupun tim.
       const cat = (wkState.data.categories || []).find(item => item.id === wkState.filters.category);
-      if (cat && target.value !== 'all' && (target.value === 'Tim') !== !!cat.wo) wkState.filters.category = 'all';
+      if (cat && target.value === 'Tim' && !cat.wo) wkState.filters.category = 'all';
       renderWKPage();
     } else if (field === 'year') {
       wkState.filters.month = 'all';
