@@ -1,5 +1,5 @@
 /* WorkTrack service worker: tampilan aplikasi tersimpan, data selalu dari server. */
-const CACHE = 'worktrack-v58838207';
+const CACHE = 'worktrack-v14073928';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

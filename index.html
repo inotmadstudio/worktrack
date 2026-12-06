@@ -7167,9 +7167,7 @@ function renderUMPage() {
 
   const tabs = [
 
-  ['profile', 'user-round', 'Profil'],
-
-  ['positions', 'briefcase-business', 'Jabatan'],
+    ['profile', 'user-round', 'Profil'],
 
   ['history', 'history', 'Riwayat']
 
@@ -7305,19 +7303,49 @@ function renderUMProfile() {
 
       </div>
 
-      <div class="profile-row">
+            <div class="profile-row">
 
         <small>Hak Akses</small>
 
-        <strong>Super Administrator</strong>
+        <strong>${escapeHtml({ 'Super Admin': 'Super Administrator', 'Admin': 'Admin Perusahaan', 'Admin Unit': 'Admin Unit' }[user.adminLevel] || 'Pengguna')}</strong>
 
       </div>
+
+      ${user.companyName ? `
+        <div class="profile-row">
+          <small>Perusahaan</small>
+          <strong>${escapeHtml(user.companyName)}</strong>
+        </div>
+      ` : ''}
 
       <div class="profile-row">
 
         <small>Jabatan Aktif</small>
 
         <strong>${escapeHtml(user.position)}</strong>
+
+      </div>
+
+      <div class="profile-row">
+
+        <small>Role</small>
+
+        <strong>${escapeHtml(user.workRole || '-')}</strong>
+
+      </div>
+
+      ${user.unit || user.divisi ? `
+        <div class="profile-row">
+          <small>Unit / Divisi</small>
+          <strong>${escapeHtml([user.unit, user.divisi].filter(Boolean).join(' · '))}</strong>
+        </div>
+      ` : ''}
+
+      <div class="profile-row">
+
+        <small>Status Jabatan</small>
+
+        <strong style="color:${user.positionStatus === 'Aktif' ? '#16A34A' : 'var(--text-secondary)'}">${escapeHtml(user.positionStatus || '-')}</strong>
 
       </div>
 
@@ -8287,11 +8315,7 @@ function openUMChangePosition(userId) {
 
     );
 
-    umState.tab = 'positions';
-
-    renderUMPage();
-
-    return;
+        return;
 
   }
 
