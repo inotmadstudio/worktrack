@@ -5267,6 +5267,9 @@ console.log('[WorkTrack] FormGuard loaded');
 
     refreshIcons();
 
+        // Link notifikasi dari email (?go=...).
+    await wtReadLinkTarget_();
+
     // Link "Lupa PIN" dari email.
     const resetToken = await getResetTokenFromUrl();
 
@@ -5309,9 +5312,9 @@ console.log('[WorkTrack] FormGuard loaded');
       updateUserInterface(response);
 
       byId('loadingScreen').hidden = true;
-      byId('app').hidden = false;
+            byId('app').hidden = false;
 
-      navigate('dashboard');
+      if (!wtOpenTarget_(wtTakeLinkTarget_())) navigate('dashboard');
 
       setTimeout(prefetchPages_, 2500);
 
@@ -15577,7 +15580,9 @@ document.addEventListener('submit', async event => {
 
   .tm-notif p { margin: 2px 0; font-size: 12px; color: var(--text-secondary); }
 
-  .tm-notif small { font-size: 11px; color: var(--text-secondary); }
+    .tm-notif small { font-size: 11px; color: var(--text-secondary); }
+
+  .tm-notif-link { color: var(--primary); font-weight: 600; }
 
   .tm-bell-wrap { position: relative; }
 
@@ -16748,6 +16753,85 @@ function tmStartPolling() {
 }
 
 
+/* Buka halaman/item tujuan notifikasi atau link email. */
+function wtOpenTarget_(target) {
+
+  if (!target || !target.page || !PAGES[target.page]) return false;
+
+  if (target.page === 'works' && target.id) wkState.openDetailId = target.id;
+
+  if (target.page === 'organization' && target.tab) orgState.forceTab = target.tab;
+
+  navigate(target.page);
+
+  return true;
+
+}
+
+
+/* Link dari email: ?go=halaman&tab=...&id=... (disimpan sampai login). */
+function wtReadLinkTarget_() {
+
+  return new Promise(resolve => {
+
+    try {
+
+      google.script.url.getLocation(location => {
+
+        const p = (location && location.parameter) || {};
+
+        if (p.go && /^[a-z]+$/.test(String(p.go))) {
+
+          try {
+            sessionStorage.setItem('wt-go', JSON.stringify({
+              page: String(p.go), tab: String(p.tab || ''), id: String(p.id || '')
+            }));
+          } catch (error) {}
+
+          try {
+            if (window.history && history.replaceState && window.top === window) {
+              history.replaceState(null, '', window.location.pathname);
+            }
+          } catch (error) {}
+
+        }
+
+        resolve();
+
+      });
+
+    } catch (error) {
+
+      resolve();
+
+    }
+
+  });
+
+}
+
+
+function wtTakeLinkTarget_() {
+
+  try {
+
+    const raw = sessionStorage.getItem('wt-go');
+
+    if (!raw) return null;
+
+    sessionStorage.removeItem('wt-go');
+
+    return JSON.parse(raw);
+
+  } catch (error) {
+
+    return null;
+
+  }
+
+}
+
+
 async function renderNotificationsPage() {
 
   byId('mainContent').innerHTML = `
@@ -16823,7 +16907,7 @@ function tmRenderNotifications() {
             <div>
               <strong>${escapeHtml(item.title)}</strong>
               <p>${escapeHtml(item.message)}</p>
-              <small>${escapeHtml(item.createdAt)}</small>
+                            <small>${escapeHtml(item.createdAt)}${item.target ? ` · <span class="tm-notif-link">${escapeHtml(item.target.label)} →</span>` : ''}</small>
             </div>
           </button>
         `).join('')}
@@ -16861,21 +16945,11 @@ async function tmOpenNotification(button) {
 
   }
 
-  if (workId) {
+    const target = item && item.target
+    ? item.target
+    : workId ? { page: 'works', id: workId } : null;
 
-    wkState.openDetailId = workId;
-
-        navigate('works');
-
-  } else if (button.dataset.type === 'Reminder') {
-
-    navigate('reminders');
-
-  } else {
-
-    tmRenderNotifications();
-
-  }
+  if (!target || !wtOpenTarget_(target)) tmRenderNotifications();
 
 }
 
@@ -20884,7 +20958,14 @@ async function renderOrgPage() {
     if (orgState.userId !== data.me.id) {
       orgState.userId = data.me.id;
       orgState.tab = 'jabatan';
-      orgState.visited = false;
+            orgState.visited = false;
+    }
+
+    // Dibuka dari link notifikasi: langsung ke tab tujuan.
+    if (orgState.forceTab) {
+      orgState.tab = orgState.forceTab;
+      orgState.forceTab = '';
+      orgState.visited = true;
     }
 
     orgState.data = data;
