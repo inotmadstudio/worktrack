@@ -2401,7 +2401,14 @@
   .md-task-row {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
+  }
+
+  .md-task-row textarea {
+    order: 9;
+    flex: 1 1 100%;
+    min-height: 0;
   }
 
   .md-task-number {
@@ -10125,7 +10132,9 @@ function openMDTemplateForm(id = '') {
   }
 
 
-  mdState.taskDraft = item.tasks.slice();
+    mdState.taskDraft = item.tasks.slice();
+
+  mdState.taskNotes = (item.taskNotes || []).slice();
 
 
   mdOpenModal(
@@ -10334,9 +10343,23 @@ function renderMDTaskEditor() {
 
           aria-label="Nama task ${index + 1}"
 
-          placeholder="Nama task ${index + 1}"
+                    placeholder="Nama task ${index + 1}"
 
           value="${escapeHtml(task)}">
+
+        <textarea class="wt-textarea"
+
+          data-md-task-note="${index}"
+
+          rows="2"
+
+          maxlength="2000"
+
+          aria-label="Deskripsi task ${index + 1}"
+
+          placeholder="Deskripsi task ${index + 1}"
+
+          style="flex-basis:100%">${escapeHtml((mdState.taskNotes || [])[index] || '')}</textarea>
 
 
         <div class="md-task-tools">
@@ -10430,13 +10453,21 @@ function mdMoveTask(index, direction) {
   ) return;
 
 
-  const temp = mdState.taskDraft[index];
+    const temp = mdState.taskDraft[index];
 
   mdState.taskDraft[index] =
 
     mdState.taskDraft[next];
 
   mdState.taskDraft[next] = temp;
+
+  const notes = mdState.taskNotes = mdState.taskNotes || [];
+
+  const tempNote = notes[index] || '';
+
+  notes[index] = notes[next] || '';
+
+  notes[next] = tempNote;
 
 
   renderMDTaskEditor();
@@ -10762,7 +10793,9 @@ document.addEventListener('click', event => {
 
       if (mdState.taskDraft.length > 1) {
 
-        mdState.taskDraft.splice(index, 1);
+                mdState.taskDraft.splice(index, 1);
+
+        (mdState.taskNotes = mdState.taskNotes || []).splice(index, 1);
 
         renderMDTaskEditor();
 
@@ -10838,6 +10871,17 @@ document.addEventListener('input', event => {
     mdSetColor(target.value);
 
     return;
+
+  }
+
+
+    if (target.hasAttribute('data-md-task-note')) {
+
+    (mdState.taskNotes = mdState.taskNotes || [])[
+
+      Number(target.dataset.mdTaskNote)
+
+    ] = target.value;
 
   }
 
@@ -10995,7 +11039,17 @@ document.addEventListener('submit', async event => {
 
         form.querySelectorAll(
 
-          '[data-md-task-index]'
+                    '[data-md-task-index]'
+
+        )
+
+      ).map(input => input.value.trim());
+
+      payload.taskNotes = Array.from(
+
+        form.querySelectorAll(
+
+          '[data-md-task-note]'
 
         )
 
@@ -12222,7 +12276,9 @@ function openWKForm(id = '') {
   }
 
 
-  wkState.taskDraft = [];
+    wkState.taskDraft = [];
+
+  wkState.taskNotes = [];
 
 
   wkOpenModal(
@@ -12877,6 +12933,8 @@ function renderWKTaskEditor() {
 
         </span>
 
+                <div class="wk-task-fields" style="flex:1;display:grid;gap:6px;min-width:0">
+
         <input class="wt-input"
 
           data-wk-task="${index}"
@@ -12888,6 +12946,18 @@ function renderWKTaskEditor() {
           placeholder="Nama task"
 
           value="${escapeHtml(task)}">
+
+        <textarea class="wt-textarea"
+
+          data-wk-task-note="${index}"
+
+          rows="2"
+
+          maxlength="2000"
+
+          placeholder="Deskripsi task (apa yang dikerjakan)">${escapeHtml((wkState.taskNotes || [])[index] || '')}</textarea>
+
+        </div>
 
 
         <button type="button"
@@ -13520,7 +13590,9 @@ document.addEventListener('click', event => {
 
       }
 
-      wkState.taskDraft.push('');
+            wkState.taskDraft.push('');
+
+      (wkState.taskNotes = wkState.taskNotes || [])[wkState.taskDraft.length - 1] = '';
 
       renderWKTaskEditor();
 
@@ -13539,7 +13611,13 @@ document.addEventListener('click', event => {
 
     case 'task-remove':
 
-      wkState.taskDraft.splice(
+            wkState.taskDraft.splice(
+
+        Number(button.dataset.index),1
+
+      );
+
+      (wkState.taskNotes = wkState.taskNotes || []).splice(
 
         Number(button.dataset.index),1
 
@@ -13579,6 +13657,17 @@ document.addEventListener('input', event => {
     wkState.search = target.value;
 
     renderWKList();
+
+  }
+
+
+    if (target.hasAttribute('data-wk-task-note')) {
+
+    (wkState.taskNotes = wkState.taskNotes || [])[
+
+      Number(target.dataset.wkTaskNote)
+
+    ] = target.value;
 
   }
 
@@ -13700,7 +13789,7 @@ document.addEventListener('change', event => {
     );
 
 
-    template.tasks.forEach(task => {
+        template.tasks.forEach((task, tplIndex) => {
 
       const key = task.trim().toLowerCase();
 
@@ -13712,7 +13801,10 @@ document.addEventListener('change', event => {
 
       ) {
 
-        wkState.taskDraft.push(task);
+                wkState.taskDraft.push(task);
+
+        (wkState.taskNotes = wkState.taskNotes || [])[wkState.taskDraft.length - 1] =
+          (template.taskNotes || [])[tplIndex] || '';
 
         existing.add(key);
 
@@ -13784,9 +13876,15 @@ document.addEventListener('submit', async event => {
             const typeInput = form.querySelector('[name="workType"]:checked') ||
         form.querySelector('input[type="hidden"][name="workType"]');
 
-      if (typeInput && typeInput.value === 'Divisi') {
+            if (typeInput && typeInput.value === 'Divisi') {
 
         payload.workType = 'Divisi';
+
+      } else if (typeInput && typeInput.value === 'DivisiTim') {
+
+        payload.workType = 'DivisiTim';
+
+        payload.team = tmCollectTeam(form);
 
       } else if (tmFormIsTeam(form)) {
 
@@ -13814,6 +13912,12 @@ document.addEventListener('submit', async event => {
         payload.tasks = Array.from(
 
           form.querySelectorAll('[data-wk-task]')
+
+                ).map(input => input.value.trim());
+
+        payload.taskNotes = Array.from(
+
+          form.querySelectorAll('[data-wk-task-note]')
 
         ).map(input => input.value.trim());
 
@@ -14113,6 +14217,8 @@ function renderTKPanel(detail) {
       ` : ''}
 
 
+            ${typeof tmSppdTaskCard === 'function' ? tmSppdTaskCard(detail) : ''}
+
       <div class="tk-group">
 
         <div class="tk-group-title">
@@ -14345,9 +14451,9 @@ function renderTKCard(task, detail) {
           `}
 
 
-          ${task.note ? `
+                    ${task.note || task.system ? `
             <div class="tk-note">
-              ${escapeHtml(task.note)}
+              ${escapeHtml(task.note || 'Ajukan SPPD untuk pekerjaan ini. Berlaku 3 bulan setelah pekerjaan selesai.')}
             </div>
           ` : ''}
 
@@ -14395,7 +14501,7 @@ function renderTKCard(task, detail) {
 
             data-id="${id}"
 
-            title="Edit task dan catatan"
+            title="Edit task dan deskripsi"
 
             aria-label="Edit task">
 
@@ -14647,7 +14753,7 @@ function openTKAddForm() {
 
         <label class="wt-label" for="tkTaskNote">
 
-          Catatan Task (Opsional)
+                    Deskripsi Task
 
         </label>
 
@@ -14659,7 +14765,7 @@ function openTKAddForm() {
 
           maxlength="10000"
 
-          placeholder="Uraian detail atau catatan pekerjaan..."></textarea>
+          placeholder="Jelaskan apa yang dikerjakan pada task ini..."></textarea>
 
       </div>
 
@@ -14738,7 +14844,7 @@ function openTKEditForm(id) {
 
           Nama task sistem SPPD tidak dapat diubah.
 
-          Catatan task tetap dapat diperbarui.
+          Deskripsi task tetap dapat diperbarui.
 
         </div>
 
@@ -14747,9 +14853,9 @@ function openTKEditForm(id) {
 
       <div>
 
-        <label class="wt-label">
+                <label class="wt-label">
 
-          Catatan Task
+          Deskripsi Task
 
         </label>
 
@@ -15902,7 +16008,7 @@ function tmMemberRow(role, member, removable) {
       </div>
 
       <label class="tm-sppd">
-        <input type="checkbox" data-tm-sppd
+                <input type="checkbox" data-tm-member-sppd
           ${member && member.sppd ? 'checked' : ''}>
         SPPD
       </label>
@@ -15932,7 +16038,7 @@ function tmFormSection(existing) {
 
   if (existing && !team) return '';
 
-  if (!existing && !data.canCreateTeamWork) return '';
+    if (!existing && !data.canCreateTeamWork && !data.canCreateDivTeam) return '';
 
   const members = team ? existing.team || [] : [];
 
@@ -15946,9 +16052,9 @@ function tmFormSection(existing) {
 
       ${existing ? `
 
-                <input type="hidden" name="workType" value="${existing.noTeam ? 'Divisi' : 'Tim'}">
+                <input type="hidden" name="workType" value="${existing.noTeam ? 'Divisi' : existing.noSupervisor ? 'DivisiTim' : 'Tim'}">
 
-        <label class="wt-label">${existing.noTeam ? 'Pekerjaan Divisi (tanpa tim, tanpa WP)' : 'Work Order Tim'}</label>
+        <label class="wt-label">${existing.noTeam ? 'Pekerjaan Divisi (tanpa tim, tanpa WP)' : existing.noSupervisor ? tmTypeLabel(existing) + ' (personil tanpa pengawas, tanpa WO/WP)' : 'Work Order Tim'}</label>
 
       ` : `
 
@@ -15961,15 +16067,24 @@ function tmFormSection(existing) {
             <span>Pribadi (hanya saya)</span>
           </label>
 
-                    <label class="wk-choice">
+                              ${data.canCreateTeamWork ? `
+          <label class="wk-choice">
             <input type="radio" name="workType" value="Tim">
             <span>Work Order Tim</span>
           </label>
+          ` : ''}
 
           ${data.workRole === 'LEADER' ? `
             <label class="wk-choice">
               <input type="radio" name="workType" value="Divisi">
-              <span>Pekerjaan Divisi (tanpa tim, tanpa WP)</span>
+                            <span>Pekerjaan Divisi (tanpa tim, tanpa WP)</span>
+            </label>
+                      ` : ''}
+
+          ${data.canCreateDivTeam ? `
+            <label class="wk-choice">
+              <input type="radio" name="workType" value="DivisiTim">
+              <span>${data.workRole === 'MANAGER' ? 'Pekerjaan Tim tanpa Pengawas (tanpa WO/WP)' : 'Pekerjaan Divisi Tim (personil tanpa pengawas, tanpa WP)'}</span>
             </label>
           ` : ''}
 
@@ -15978,6 +16093,13 @@ function tmFormSection(existing) {
       `}
 
       <div class="tm-fields" id="tmTeamFields" ${team && !existing.noTeam ? '' : 'hidden'}>
+
+                <div class="wk-notice" id="tmDivTeamNotice" ${existing && existing.noSupervisor ? '' : 'hidden'}>
+                    Pekerjaan tim tanpa pengawas: pilih personil dari Unit Anda. Tidak memerlukan
+          Pengawas Pekerjaan, Pengawas K3 maupun dokumen WO/WP.
+        </div>
+
+        <div id="tmSupervisorFields" ${existing && existing.noSupervisor ? 'hidden' : ''}>
 
         <div class="wk-notice">
                     ${data.workRole === 'STAFF_KHUSUS'
@@ -16008,9 +16130,11 @@ function tmFormSection(existing) {
           ${tmMemberRow('PP', first('PP'), false)}
         </div>
 
-        <div>
+                <div>
           <span class="tm-role-label">Pengawas K3 (PK3)</span>
           ${tmMemberRow('PK3', first('PK3'), false)}
+        </div>
+
         </div>
 
         <div>
@@ -16071,7 +16195,7 @@ function tmFormIsTeam(form) {
   const checked = form.querySelector('[name="workType"]:checked') ||
     form.querySelector('input[type="hidden"][name="workType"]');
 
-    return !!checked && (checked.value === 'Tim' || checked.value === 'Divisi');
+        return !!checked && ['Tim', 'Divisi', 'DivisiTim'].includes(checked.value);
 
 }
 
@@ -16080,13 +16204,20 @@ function tmCollectTeam(form) {
 
   const members = [];
 
+    const supervisors = form.querySelector('#tmSupervisorFields');
+
+  const noSupervisor = !!supervisors && supervisors.hidden;
+
   form.querySelectorAll('[data-tm-row]').forEach(row => {
 
     const role = row.dataset.tmRow;
 
+    // Divisi Tim: baris PP/PK3 yang disembunyikan tidak ikut dikirim.
+    if (noSupervisor && supervisors.contains(row)) return;
+
     const selected = row.querySelector('[data-tm-user]').value;
 
-    const sppd = row.querySelector('[data-tm-sppd]').checked === true;
+    const sppd = row.querySelector('[data-tm-member-sppd]').checked === true;
 
     if (selected === '__manual') {
 
@@ -16102,7 +16233,7 @@ function tmCollectTeam(form) {
 
   });
 
-  const outage = form.querySelector('[name="tmOutage"]:checked');
+    const outage = noSupervisor ? null : form.querySelector('[name="tmOutage"]:checked');
 
   return {
     members: members,
@@ -16173,6 +16304,15 @@ function tmFilterCategories(form) {
    KARTU PEKERJAAN
 ========================================== */
 
+function tmTypeLabel(work) {
+
+  return work.noTeam ? 'Pekerjaan Divisi'
+        : work.noSupervisor ? (work.divisiName || work.divisiId ? 'Pekerjaan Divisi Tim' : 'Pekerjaan Tim tanpa Pengawas')
+    : 'Work Order Tim';
+
+}
+
+
 function tmCardBadges(work) {
 
   if (!tmIsTeam(work)) return '';
@@ -16185,7 +16325,7 @@ function tmCardBadges(work) {
 
     <div class="tm-badges" style="margin-bottom:8px">
 
-            <span class="wt-badge tm-badge-team">${work.noTeam ? 'Pekerjaan Divisi' : 'Work Order Tim'}</span>
+                        <span class="wt-badge tm-badge-team">${tmTypeLabel(work)}</span>
 
       ${work.outage ? `
         <span class="wt-badge ${work.outage === 'Padam' ? 'tm-badge-padam' : 'tm-badge-nopadam'}">
@@ -16276,7 +16416,7 @@ function tmDetailSection(detail) {
     <div class="tm-box">
 
       <div class="tm-badges">
-              <span class="wt-badge tm-badge-team">${w.noTeam ? 'Pekerjaan Divisi' : 'Work Order Tim'}</span>
+                            <span class="wt-badge tm-badge-team">${tmTypeLabel(w)}</span>
         ${w.outage ? `
           <span class="wt-badge ${w.outage === 'Padam' ? 'tm-badge-padam' : 'tm-badge-nopadam'}">
             ${escapeHtml(w.outage)}
@@ -16370,9 +16510,7 @@ function tmDetailSection(detail) {
 
     ${baButton}
 
-    ${tmMySppdBox(w)}
-
-    ${tmWaBox(w)}
+        ${tmWaBox(w)}
 
   `;
 
@@ -16391,6 +16529,13 @@ function tmBaDefaultSigners(w) {
   const team = w.team || [];
 
   const first = role => (team.find(item => item.role === role) || {}).name || '';
+
+    if (tmIsTeam(w) && w.noSupervisor) {
+    return [
+      { label: 'Pelaksana', name: first('PERSONIL') },
+      { label: 'Mengetahui, ' + (w.position && w.position !== 'Jabatan belum diatur' ? w.position : 'Atasan'), name: w.ownerName || '' }
+    ];
+  }
 
   return tmIsTeam(w)
     ? [
@@ -17750,7 +17895,13 @@ document.addEventListener('change', event => {
 
     const fields = byId('tmTeamFields');
 
-            if (fields) fields.hidden = target.value !== 'Tim';
+                if (fields) fields.hidden = !['Tim', 'DivisiTim'].includes(target.value);
+
+    const divTeam = target.value === 'DivisiTim';
+
+    if (byId('tmSupervisorFields')) byId('tmSupervisorFields').hidden = divTeam;
+
+    if (byId('tmDivTeamNotice')) byId('tmDivTeamNotice').hidden = !divTeam;
 
     tmFilterCategories(target.form);
 
@@ -17837,6 +17988,44 @@ function tmMySppdBox(work) {
 }
 
 
+/* Task SPPD di Checklist Task: hanya untuk personil yang ditandai SPPD. */
+function tmSppdTaskCard(detail) {
+
+  const w = detail.work || {};
+
+  if (!tmIsTeam(w)) return '';
+
+  if (w.mySppd) {
+    return `
+      <div class="tk-group" id="tmSppdTask">
+        <div class="tk-group-title">Task SPPD Saya</div>
+        <div class="tm-box" style="margin:0">
+          <strong>${escapeHtml('Membuat Ajuan SPPD')}</strong>
+          <div class="tk-note">
+            Ajukan SPPD Anda untuk Work Order ini, lalu centang setelah diajukan.
+            SPPD adalah hak masing-masing personil, berlaku 3 bulan setelah pekerjaan
+            selesai, dan tidak memengaruhi progress maupun Berita Acara.
+          </div>
+          ${tmSppdRow(w.mySppd, false)}
+        </div>
+      </div>
+    `;
+  }
+
+  if (w.mySppdPending) {
+    return `
+      <div class="tk-info" id="tmSppdTask">
+        Anda ditandai SPPD pada pekerjaan ini. Task "Membuat Ajuan SPPD"
+        muncul di sini setelah pekerjaan dimulai (On Progress).
+      </div>
+    `;
+  }
+
+  return '';
+
+}
+
+
 async function tmLoadMySppd() {
 
   const box = byId('tmMySppd');
@@ -17883,7 +18072,8 @@ document.addEventListener('change', async event => {
 
   const input = event.target;
 
-  if (!input.matches || !input.matches('[data-tm-sppd]')) return;
+    // Hanya checkbox pengajuan SPPD (punya ID). Checkbox SPPD di form personil diabaikan.
+  if (!input.matches || !input.matches('[data-tm-sppd]') || !input.dataset.tmSppd) return;
 
   input.disabled = true;
 
