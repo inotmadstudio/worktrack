@@ -9841,27 +9841,36 @@ ${escapeHtml(item.description)}</textarea>
 
       </label>
 
-      ${!id ? `
+            ${!id ? `
 
-        <label class="md-checkbox">
-
-          <input type="checkbox" name="wo">
-
-          Kategori Pekerjaan Tim (berlaku untuk perusahaan)
-
-        </label>
+        <div>
+          <label class="wt-label">Jenis Kategori</label>
+          <div class="wk-choice-group tm-choice-2">
+            <label class="wk-choice">
+              <input type="radio" name="woType" value="0" checked>
+              <span>Pribadi (langsung dipakai)</span>
+            </label>
+            ${mdState.data.canTeamLocation ? `
+              <label class="wk-choice">
+                <input type="radio" name="woType" value="1">
+                <span>Pekerjaan Tim (perusahaan)</span>
+              </label>
+            ` : ''}
+          </div>
+        </div>
 
         <p class="text-small text-secondary">
-          Kategori Pekerjaan Tim perlu persetujuan Administrator Perusahaan.
-          Tanpa centang = kategori pribadi, bebas Anda kelola sendiri.
+          ${mdState.data.canTeamLocation
+            ? 'Kategori Tim menunggu persetujuan minimal Administrator Unit sebelum dipakai. Kategori Pribadi langsung bisa dipakai.'
+            : 'Kategori Tim diajukan oleh Leader atau Manager Unit. Anda dapat membuat Kategori Pribadi.'}
         </p>
 
       ` : ''}
 
       ${item.wo ? `
         <p class="text-small text-secondary">
-          Kategori Pekerjaan Tim. Perubahan hanya oleh Administrator Perusahaan
-          ${item.approval === 'Menunggu' ? '(masih menunggu persetujuan)' : ''}.
+          Kategori Pekerjaan Tim${item.approval === 'Menunggu' ? ' (masih menunggu persetujuan)' : item.approval === 'Ditolak' ? ' (ditolak)' : ''}.
+          Dapat diubah oleh Leader, Manager Unit atau Administrator.
         </p>
       ` : ''}
 
@@ -10010,7 +10019,7 @@ ${escapeHtml(item.note)}</textarea>
           <div class="wk-choice-group tm-choice-2">
             <label class="wk-choice">
               <input type="radio" name="team" value="0" checked>
-              <span>Pribadi (hanya saya)</span>
+                            <span>Pribadi (langsung dipakai)</span>
             </label>
             ${mdState.data.canTeamLocation ? `
               <label class="wk-choice">
@@ -10023,14 +10032,14 @@ ${escapeHtml(item.note)}</textarea>
 
         <p class="text-small text-secondary">
           ${mdState.data.canTeamLocation
-            ? 'Lokasi Tim dipakai Work Order tim di perusahaan Anda dan perlu persetujuan minimal Administrator Unit.'
+                        ? 'Lokasi Tim dipakai Work Order tim di perusahaan Anda dan menunggu persetujuan minimal Administrator Unit. Lokasi Pribadi langsung bisa dipakai.'
             : 'Lokasi Tim diajukan oleh Leader atau Manager Unit. Anda dapat membuat Lokasi Pribadi.'}
         </p>
 
       ` : item.team ? `
         <p class="text-small text-secondary">
           Lokasi Tim${item.approval === 'Menunggu' ? ' (masih menunggu persetujuan)' : item.approval === 'Ditolak' ? ' (ditolak, simpan untuk mengajukan ulang)' : ''}.
-          Setelah disetujui, perubahan oleh Administrator Unit atau Administrator Perusahaan.
+                    Dapat diubah oleh Leader, Manager Unit atau Administrator.
         </p>
       ` : `
         <p class="text-small text-secondary">Lokasi Pribadi, hanya terlihat oleh Anda.</p>
@@ -10914,9 +10923,11 @@ document.addEventListener('submit', async event => {
       payload.active =
         form.elements.active.checked;
 
-      payload.wo = form.elements.wo
-        ? form.elements.wo.checked
-        : false;
+            const woInput = form.querySelector('[name="woType"]:checked');
+
+      payload.wo = !!woInput && woInput.value === '1';
+
+      delete payload.woType;
 
 
       result = await callServer(
