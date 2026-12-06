@@ -13372,17 +13372,11 @@ function renderWKDetail(detail) {
           : ''}
 
 
-        <button type="button"
+              </div>
 
-          class="wt-btn wt-btn-primary"
+      <!-- SIMPAN & SINKRON / TUTUP -->
 
-          data-wk="close">
-
-          Tutup
-
-        </button>
-
-      </div>
+      ${typeof tmSaveBar === 'function' ? tmSaveBar(detail) : ''}
 
 
     </div>
@@ -14071,6 +14065,9 @@ function tkCurrentWork() {
 
 function renderTKPanel(detail) {
 
+  // Tampilkan perubahan yang belum disimpan (draf).
+  detail = typeof tmDraftOverlay === 'function' ? tmDraftOverlay(detail) : detail;
+
   const work = detail.work;
 
   const tasks = detail.tasks || [];
@@ -14129,7 +14126,9 @@ function renderTKPanel(detail) {
 
       ${!canTask && !onHold ? `
         <div class="tk-info">
-          Mode lihat saja. Checklist dikelola oleh pembuat dan personil tim.
+                    ${work.locked
+            ? 'Pekerjaan sudah dikunci oleh pembuat (Pekerjaan Selesai). Hanya task SPPD masing-masing personil yang bisa diubah.'
+            : 'Mode lihat saja. Checklist dikelola oleh pembuat dan personil tim.'}
         </div>
       ` : ''}
 
@@ -14402,9 +14401,11 @@ function renderTKCard(task, detail) {
         <div class="tk-content">
 
 
-          <div class="tk-name">
+                    <div class="tk-name">
 
             ${escapeHtml(task.name)}
+
+            ${task.draftChecked ? '<span class="tm-pending">Belum disimpan</span>' : ''}
 
           </div>
 
@@ -14428,7 +14429,11 @@ function renderTKCard(task, detail) {
           </div>
 
 
-          ${task.checked ? `
+                    ${task.checked && task.draftChecked ? `
+
+            <div class="tk-date">Ditandai selesai · klik Simpan untuk sinkron</div>
+
+          ` : task.checked ? `
 
             <div class="tk-date">
 
@@ -15584,9 +15589,10 @@ document.addEventListener('click', event => {
       break;
 
 
-    case 'uncheck':
+        case 'uncheck':
 
-      openTKConfirm(taskId, 'uncheck');
+      // Checklist diubah dulu di perangkat, disimpan lewat tombol Simpan.
+      tmDraftToggle(taskId, false);
 
       break;
 
@@ -15626,7 +15632,12 @@ document.addEventListener('click', event => {
       break;
 
 
-    case 'check':
+        case 'check':
+
+      tmDraftToggle(taskId, true);
+
+      break;
+
 
     case 'move-up':
 
@@ -15899,7 +15910,21 @@ document.addEventListener('submit', async event => {
   .wk-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .tm-summary-btn { font: inherit; color: inherit; text-align: left; cursor: pointer; }
   .tm-summary-btn.active { border-color: #EA580C; box-shadow: 0 0 0 2px rgba(234,88,12,.18); }
-  .tm-sppd-list { display: grid; gap: 10px; }
+    .tm-sppd-list { display: grid; gap: 10px; }
+  .tm-savebar { position: sticky; bottom: -1px; z-index: 5; display: flex; flex-wrap: wrap; gap: 10px;
+    align-items: center; justify-content: space-between; margin-top: 16px; padding: 12px 14px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 -6px 18px rgba(15, 23, 42, .08); }
+  .tm-savebar.dirty { border-color: #EA580C; }
+  .tm-savebar small { color: var(--text-secondary); }
+  .tm-savebar.dirty small { color: #C2410C; font-weight: 600; }
+  .tm-pending { display: inline-block; font-size: 11px; font-weight: 600; color: #C2410C;
+    background: rgba(234, 88, 12, .12); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
+  .tm-photo.pending { position: relative; outline: 2px dashed #EA580C; outline-offset: -2px; }
+  .tm-photo.pending img { width: 100%; height: 100%; object-fit: cover; }
+  .tm-photo.pending button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px;
+    border-radius: 50%; border: 0; background: rgba(15, 23, 42, .75); color: #fff; font-size: 12px;
+    line-height: 18px; padding: 0; cursor: pointer; }
   .tm-sppd-item { display: flex; gap: 12px; align-items: center; justify-content: space-between;
     border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--surface); }
   .tm-sppd-item small { color: var(--text-secondary); display: block; }
@@ -15960,9 +15985,254 @@ function tmCanManageWp(work) {
 
   const access = tmAccess(work);
 
-  return access.owner ||
-    access.roles.includes('PP') ||
-    access.roles.includes('PK3');
+    // WP bisa diunggah oleh pembuat dan seluruh anggota tim.
+  return access.owner || access.task === true;
+
+}
+
+
+/* ==========================================
+   DRAF PROGRESS (EDIT DULU, SIMPAN SEKALI)
+   Checklist, foto, lampiran PDF & WP disimpan
+   di perangkat; tombol Simpan mengirim semuanya
+   ke server dalam satu kali sinkron.
+========================================== */
+
+const tmDrafts = new Map();
+
+let tmDraftSeq = 0;
+
+function tmDraft(workId) {
+
+  if (!tmDrafts.has(workId)) {
+    tmDrafts.set(workId, { checks: new Map(), photos: [], docs: [], wp: null, closeWarned: false });
+  }
+
+  return tmDrafts.get(workId);
+
+}
+
+
+function tmDraftCount(workId) {
+
+  const draft = tmDrafts.get(workId);
+
+  if (!draft) return 0;
+
+  return draft.checks.size + draft.photos.length + draft.docs.length + (draft.wp ? 1 : 0);
+
+}
+
+
+/* Detail + perubahan yang belum disimpan. */
+function tmDraftOverlay(detail) {
+
+  if (!detail || !detail.work) return detail;
+
+  const draft = tmDrafts.get(detail.work.id);
+
+  if (!draft || detail.draftOverlay) return detail;
+
+  return {
+    ...detail,
+    draftOverlay: true,
+    tasks: (detail.tasks || []).map(task => {
+      const pendingPhotos = draft.photos.filter(photo => photo.taskId === task.id);
+      if (!draft.checks.has(task.id) && !pendingPhotos.length) return task;
+      return {
+        ...task,
+        checked: draft.checks.has(task.id) ? draft.checks.get(task.id) : task.checked,
+        draftChecked: draft.checks.has(task.id),
+        pendingPhotos: pendingPhotos
+      };
+    })
+  };
+
+}
+
+
+function tmDraftRerender() {
+
+  if (wkState.detail && !byId('modalOverlay').hidden) {
+    renderWKDetail(wkState.detail);
+  }
+
+}
+
+
+function tmDraftToggle(taskId, checked) {
+
+  const detail = wkState.detail;
+
+  if (!detail) return;
+
+  const task = (detail.tasks || []).find(item => item.id === taskId);
+
+  if (!task) return;
+
+  const draft = tmDraft(detail.work.id);
+
+  if (task.checked === checked) draft.checks.delete(taskId);
+  else draft.checks.set(taskId, checked);
+
+  draft.closeWarned = false;
+
+  tmDraftRerender();
+
+}
+
+
+/* Pekerjaan Selesai: pembuat mengunci / membuka kunci. */
+function tmLockBox(w) {
+
+  const owner = tmAccess(w).owner;
+
+  if (w.status !== 'Completed' || (!w.locked && !owner)) return '';
+
+  return `
+    <div class="tm-box" id="tmLockBox" style="${w.locked ? 'border-color:#0F766E' : ''}">
+      <h3><i data-lucide="${w.locked ? 'lock' : 'lock-open'}"></i> Pekerjaan Selesai</h3>
+      <small class="text-secondary">
+        ${w.locked
+          ? 'Dikunci' + (w.lockedBy ? ' oleh ' + escapeHtml(w.lockedBy) : '') +
+            '. Anggota tim tidak bisa mengubah checklist, foto, lampiran maupun WP. ' +
+            'Task SPPD masing-masing personil tetap bisa diubah.'
+          : 'Semua task selesai. Kunci pekerjaan agar tidak diubah lagi oleh anggota tim lain.'}
+      </small>
+      ${owner ? `
+        <div class="tm-actions">
+          <button type="button" class="wt-btn ${w.locked ? 'wt-btn-outline' : 'wt-btn-primary'}"
+            data-tm-act="lock" data-id="${escapeHtml(w.id)}" data-locked="${w.locked ? '0' : '1'}">
+            <i data-lucide="${w.locked ? 'lock-open' : 'lock'}"></i>
+            ${w.locked ? 'Buka Kunci' : 'Pekerjaan Selesai (Kunci)'}
+          </button>
+        </div>
+      ` : ''}
+    </div>
+  `;
+
+}
+
+
+function tmSaveBar(detail) {
+
+  const w = detail.work;
+
+  const access = tmAccess(w);
+
+  const canEdit = (access.task || access.owner) && w.status !== 'Cancelled';
+
+  const count = tmDraftCount(w.id);
+
+  const draft = tmDrafts.get(w.id);
+
+  const warned = draft && draft.closeWarned && count;
+
+  return `
+    <div class="tm-savebar ${count ? 'dirty' : ''}" id="tmSaveBar">
+      <small id="tmSaveInfo">
+        ${warned
+          ? 'Ada ' + count + ' perubahan belum disimpan. Klik Simpan, atau klik Tutup sekali lagi untuk membuang perubahan.'
+          : count
+            ? count + ' perubahan belum disimpan ke server.'
+            : canEdit ? 'Semua perubahan sudah tersimpan.' : 'Mode lihat saja.'}
+      </small>
+      <div class="tm-actions">
+        ${canEdit ? `
+          <button type="button" class="wt-btn wt-btn-primary" data-tm-act="draft-save"
+            data-id="${escapeHtml(w.id)}" ${count ? '' : 'disabled'}
+            title="Simpan data terakhir dan sinkron dengan server">
+            <i data-lucide="save"></i>
+            Simpan
+          </button>
+        ` : ''}
+        <button type="button" class="wt-btn wt-btn-outline" data-tm-act="draft-close"
+          data-id="${escapeHtml(w.id)}">
+          Tutup
+        </button>
+      </div>
+    </div>
+  `;
+
+}
+
+
+async function tmSaveProgress(button) {
+
+  const workId = button.dataset.id;
+
+  const draft = tmDrafts.get(workId);
+
+  const detail = wkState.detail;
+
+  if (!draft || !tmDraftCount(workId) || tmState.busy) return;
+
+  const taskName = id => ((detail && detail.tasks || []).find(item => item.id === id) || {}).name || '';
+
+  const payload = {
+    workId: workId,
+    checks: Array.from(draft.checks, ([taskId, checked]) => ({ taskId: taskId, checked: checked })),
+    photos: draft.photos.map(photo => ({ taskId: photo.taskId, taskName: taskName(photo.taskId), dataUrl: photo.dataUrl })),
+    docs: draft.docs.map(doc => ({ name: doc.name, dataUrl: doc.dataUrl })),
+    wp: draft.wp ? { name: draft.wp.name, dataUrl: draft.wp.dataUrl } : null
+  };
+
+  tmState.busy = true;
+
+  button.disabled = true;
+
+  const label = button.innerHTML;
+
+  button.textContent = 'Menyimpan & sinkron...';
+
+  try {
+
+    const result = await callServer('saveWorkProgress', payload);
+
+    tmDrafts.delete(workId);
+
+    showToast(result.message, result.saved ? undefined : 'error');
+
+    (result.notices || []).forEach(text => showToast(text, 'error'));
+
+    tmState.busy = false;
+
+    await tmRefreshDetail();
+
+  } catch (error) {
+
+    showToast(error.message, 'error');
+
+    if (button.isConnected) {
+      button.disabled = false;
+      button.innerHTML = label;
+      refreshIcons();
+    }
+
+  } finally {
+
+    tmState.busy = false;
+
+  }
+
+}
+
+
+function tmDraftClose(button) {
+
+  const workId = button.dataset.id;
+
+  const draft = tmDrafts.get(workId);
+
+  if (draft && tmDraftCount(workId) && !draft.closeWarned) {
+    draft.closeWarned = true;
+    tmDraftRerender();
+    return;
+  }
+
+  tmDrafts.delete(workId);
+
+  closeModal();
 
 }
 
@@ -16437,9 +16707,11 @@ function tmDetailSection(detail) {
 
   const team = w.team || [];
 
-  const canWp = tmCanManageWp(w) && w.status !== 'Cancelled';
+    const canWp = tmCanManageWp(w) && w.status !== 'Cancelled';
 
   return `
+
+    ${tmLockBox(w)}
 
     <div class="tm-box">
 
@@ -16486,12 +16758,22 @@ function tmDetailSection(detail) {
 
       ${tmWpRuleNote(w)}
 
+            ${(tmDrafts.get(w.id) || {}).wp ? `
+        <p class="text-small" style="margin:0">
+          <i data-lucide="file-text"></i>
+          ${escapeHtml(tmDrafts.get(w.id).wp.name)}
+          <span class="tm-pending">WP baru, belum disimpan</span>
+          <button type="button" class="wt-btn wt-btn-outline wk-danger" style="margin-left:6px"
+            data-tm-act="draft-wp-remove" data-id="${escapeHtml(w.id)}">Batalkan</button>
+        </p>
+      ` : ''}
+
       ${w.wp ? `
         <p class="text-small" style="margin:0">
           <i data-lucide="file-text"></i>
           ${escapeHtml(w.wp.name)}
         </p>
-      ` : `
+      ` : (tmDrafts.get(w.id) || {}).wp ? '' : `
         <p class="text-small" style="margin:0;color:var(--on-hold)">
           WP belum diunggah.
         </p>
@@ -16528,7 +16810,7 @@ function tmDetailSection(detail) {
 
       ${canWp ? '' : `
         <small class="text-secondary">
-          WP diunggah oleh pembuat, Pengawas Pekerjaan atau Pengawas K3.
+                    WP diunggah oleh pembuat atau anggota tim pekerjaan.
         </small>
       `}
 
@@ -16790,11 +17072,15 @@ async function tmGenerateBa(workId) {
 /* Lampiran PDF di bagian akhir Pekerjaan Tim (maks 3 file @ 400 KB). */
 function tmDocsBox(w) {
 
-  const docs = w.docs || [];
+    const docs = w.docs || [];
 
   const access = tmAccess(w);
 
-  const canAdd = access.task && w.status !== 'Cancelled' && docs.length < TM_MAX_DOCS;
+  const pending = (tmDrafts.get(w.id) || {}).docs || [];
+
+  const used = docs.length + pending.length;
+
+  const canAdd = access.task && w.status !== 'Cancelled' && used < TM_MAX_DOCS;
 
   const me = (state.user || {}).id || (state.user || {}).User_ID || '';
 
@@ -16827,13 +17113,29 @@ function tmDocsBox(w) {
             </li>
           `).join('')}
         </ul>
-      ` : '<p class="text-small text-secondary" style="margin:0">Belum ada lampiran.</p>'}
+            ` : pending.length ? '' : '<p class="text-small text-secondary" style="margin:0">Belum ada lampiran.</p>'}
+
+      ${pending.length ? `
+        <ul class="tm-team-list">
+          ${pending.map(d => `
+            <li>
+              <span><i data-lucide="file-text"></i> ${escapeHtml(d.name)}<span class="tm-pending">Belum disimpan</span></span>
+              <span class="tm-actions" style="margin:0">
+                <button type="button" class="wt-btn wt-btn-outline wk-danger"
+                  data-tm-act="draft-doc-remove" data-id="${escapeHtml(d.id)}">
+                  <i data-lucide="x"></i> Batalkan
+                </button>
+              </span>
+            </li>
+          `).join('')}
+        </ul>
+      ` : ''}
 
       ${canAdd ? `
         <div class="tm-actions">
           <label class="wt-btn wt-btn-outline" style="cursor:pointer">
             <i data-lucide="upload"></i>
-            Unggah PDF (${docs.length}/${TM_MAX_DOCS})
+                        Tambah PDF (${used}/${TM_MAX_DOCS})
             <input type="file" accept="application/pdf,.pdf" hidden
               data-tm-doc-input="${escapeHtml(w.id)}">
           </label>
@@ -16873,21 +17175,17 @@ async function tmUploadDoc(input) {
 
   try {
 
-    showToast('Mengunggah lampiran...');
+        const dataUrl = (await tmReadFile(file)).replace(/^data:[^;]*;/, 'data:application/pdf;');
 
-    const dataUrl = (await tmReadFile(file)).replace(/^data:[^;]*;/, 'data:application/pdf;');
+    const draft = tmDraft(input.dataset.tmDocInput);
 
-    const result = await callServer('uploadWorkDocument', {
-      workId: input.dataset.tmDocInput,
-      dataUrl: dataUrl,
-      name: file.name
-    });
+    draft.docs.push({ id: 'draft-' + (++tmDraftSeq), name: file.name, dataUrl: dataUrl });
 
-    showToast(result.message);
+    draft.closeWarned = false;
 
     tmState.busy = false;
 
-    await tmRefreshDetail();
+    tmDraftRerender();
 
   } catch (error) {
 
@@ -16921,7 +17219,8 @@ function tmWpRuleNote(work) {
 /* Pemeliharaan: task belum boleh dicentang sebelum WP diunggah. */
 function tmTaskLocked(work) {
 
-  return !!work && work.wpRule === 'start' && !work.wp;
+    return !!work && work.wpRule === 'start' && !work.wp &&
+    !(tmDrafts.get(work.id) || {}).wp;
 
 }
 
@@ -16934,14 +17233,18 @@ function tmTaskPhotos(task, detail) {
 
   const work = detail.work;
 
-  const photos = task.photos || [];
+    const photos = task.photos || [];
+
+  const pending = task.pendingPhotos || [];
+
+  const used = photos.length + pending.length;
 
   const canAdd = tmAccess(work).task &&
     work.status !== 'Cancelled' &&
     work.status !== 'On Hold' &&
-    photos.length < TM_MAX_PHOTOS;
+    used < TM_MAX_PHOTOS;
 
-  if (!photos.length && !canAdd) return '';
+  if (!used && !canAdd) return '';
 
   return `
 
@@ -16953,14 +17256,22 @@ function tmTaskPhotos(task, detail) {
           data-id="${escapeHtml(photo.id)}"
           title="${escapeHtml((photo.by ? photo.by + ' · ' : '') + photo.at)}"
           aria-label="Lihat foto">
-          <img data-tm-photo="${escapeHtml(photo.id)}" alt="">
+                    <img data-tm-photo="${escapeHtml(photo.id)}" alt="">
         </button>
+      `).join('')}
+
+      ${pending.map(photo => `
+        <span class="tm-photo pending" title="Foto baru, belum disimpan">
+          <img src="${photo.dataUrl}" alt="Foto belum disimpan">
+          <button type="button" data-tm-act="draft-photo-remove"
+            data-id="${escapeHtml(photo.id)}" aria-label="Batalkan foto">×</button>
+        </span>
       `).join('')}
 
       ${canAdd ? `
                 <label class="tm-photo-add" title="Tambah foto (opsional, maks ${TM_MAX_PHOTOS} foto, 400 KB)">
           <i data-lucide="camera"></i>
-          Foto ${photos.length}/${TM_MAX_PHOTOS}
+                    Foto ${used}/${TM_MAX_PHOTOS}
           <input type="file" accept="image/*" hidden
             data-tm-photo-input="${escapeHtml(task.id)}">
         </label>
@@ -17130,19 +17441,18 @@ async function tmUploadPhoto(input) {
 
   try {
 
-    const dataUrl = await tmCompressImage(file);
+        const dataUrl = await tmCompressImage(file);
 
-    const result = await callServer('uploadTaskPhoto', {
-      workId: detail.work.id,
-      taskId: input.dataset.tmPhotoInput,
-      dataUrl: dataUrl
-    });
+    // Disimpan dulu di perangkat; dikirim saat tombol Simpan.
+    const draft = tmDraft(detail.work.id);
 
-    tmState.photos.set(result.photo.id, Promise.resolve(dataUrl));
+    draft.photos.push({ id: 'draft-' + (++tmDraftSeq), taskId: input.dataset.tmPhotoInput, dataUrl: dataUrl });
 
-    showToast(result.message);
+    draft.closeWarned = false;
 
-    await tmRefreshDetail();
+    tmState.busy = false;
+
+    tmDraftRerender();
 
   } catch (error) {
 
@@ -17392,22 +17702,18 @@ async function tmUploadWp(input) {
 
   try {
 
-    showToast('Mengunggah WP...');
-
-    const dataUrl = (await tmReadFile(file))
+        const dataUrl = (await tmReadFile(file))
       .replace(/^data:[^;]*;/, 'data:application/pdf;');
 
-    const result = await callServer('uploadWorkPermit', {
-      workId: input.dataset.tmWpInput,
-      dataUrl: dataUrl,
-      name: file.name
-    });
+    const draft = tmDraft(input.dataset.tmWpInput);
 
-    showToast(result.message);
+    draft.wp = { name: file.name, dataUrl: dataUrl };
+
+    draft.closeWarned = false;
 
     tmState.busy = false;
 
-    await tmRefreshDetail();
+    tmDraftRerender();
 
   } catch (error) {
 
@@ -17750,9 +18056,59 @@ document.addEventListener('click', event => {
 
   }
 
-  if (action === 'photo-view') {
+    if (action === 'photo-view') {
 
     tmOpenPhoto(button.dataset.id);
+
+    return;
+
+  }
+
+    if (action === 'lock') {
+
+    tmRunButton(button, 'Menyimpan...', async () => {
+      const result = await callServer('setWorkLock', { id: button.dataset.id, locked: button.dataset.locked === '1' });
+      showToast(result.message);
+      tmState.busy = false;
+      tmDrafts.delete(button.dataset.id);
+      await tmRefreshDetail();
+    });
+
+    return;
+
+  }
+
+  if (action === 'draft-save') {
+
+    tmSaveProgress(button);
+
+    return;
+
+  }
+
+  if (action === 'draft-close') {
+
+    tmDraftClose(button);
+
+    return;
+
+  }
+
+  if (['draft-photo-remove', 'draft-doc-remove', 'draft-wp-remove'].includes(action)) {
+
+    const detail = wkState.detail;
+
+    if (!detail) return;
+
+    const draft = tmDraft(detail.work.id);
+
+    if (action === 'draft-photo-remove') draft.photos = draft.photos.filter(item => item.id !== button.dataset.id);
+
+    if (action === 'draft-doc-remove') draft.docs = draft.docs.filter(item => item.id !== button.dataset.id);
+
+    if (action === 'draft-wp-remove') draft.wp = null;
+
+    tmDraftRerender();
 
     return;
 
