@@ -9216,7 +9216,7 @@ function renderMDPage() {
           md-add-button"
           data-md="add"
           data-type="${mdState.tab}"
-          ${mdState.tab === 'location' && !mdState.data.isAdmin ? 'hidden' : ''}>
+          >
 
           <i data-lucide="plus"></i>
 
@@ -9341,11 +9341,7 @@ function renderMDList() {
    (dikelola Admin). Lokasi dikelola Admin. */
 function mdCanEditItem(type, item) {
 
-  if (type === 'location') {
-    return !!(mdState.data && mdState.data.isAdmin);
-  }
-
-  return item.editable !== false;
+    return item.editable !== false;
 
 }
 
@@ -9508,6 +9504,12 @@ function renderMDItem(type, item) {
               <span class="md-badge-shared" style="background:rgba(220,38,38,.14);color:#B91C1C">Kategori Tim · ditolak</span>
             ` : item.wo ? `
               <span class="md-badge-shared">Kategori Pekerjaan Tim</span>
+                        ` : type === 'location' && item.team && item.approval === 'Menunggu' ? `
+              <span class="md-badge-shared" style="background:rgba(234,88,12,.14);color:#C2410C">⏳ Lokasi Tim · menunggu persetujuan</span>
+            ` : type === 'location' && item.team && item.approval === 'Ditolak' ? `
+              <span class="md-badge-shared" style="background:rgba(220,38,38,.14);color:#B91C1C">Lokasi Tim · ditolak</span>
+            ` : type === 'location' ? `
+              <span class="md-badge-shared">${item.team ? 'Lokasi Tim' + (item.unit ? ' · ' + escapeHtml(item.unit) : '') : 'Lokasi Pribadi'}</span>
             ` : item.shared && type !== 'location' ? `
               <span class="md-badge-shared">Bersama</span>
             ` : ''}
@@ -9997,9 +9999,42 @@ ${escapeHtml(item.note)}</textarea>
 
           ${item.active ? 'checked' : ''}>
 
-        Lokasi aktif
+                Lokasi aktif
 
       </label>
+
+      ${!id ? `
+
+        <div>
+          <label class="wt-label">Jenis Lokasi</label>
+          <div class="wk-choice-group tm-choice-2">
+            <label class="wk-choice">
+              <input type="radio" name="team" value="0" checked>
+              <span>Pribadi (hanya saya)</span>
+            </label>
+            ${mdState.data.canTeamLocation ? `
+              <label class="wk-choice">
+                <input type="radio" name="team" value="1">
+                <span>Lokasi Tim (perusahaan)</span>
+              </label>
+            ` : ''}
+          </div>
+        </div>
+
+        <p class="text-small text-secondary">
+          ${mdState.data.canTeamLocation
+            ? 'Lokasi Tim dipakai Work Order tim di perusahaan Anda dan perlu persetujuan minimal Administrator Unit.'
+            : 'Lokasi Tim diajukan oleh Leader atau Manager Unit. Anda dapat membuat Lokasi Pribadi.'}
+        </p>
+
+      ` : item.team ? `
+        <p class="text-small text-secondary">
+          Lokasi Tim${item.approval === 'Menunggu' ? ' (masih menunggu persetujuan)' : item.approval === 'Ditolak' ? ' (ditolak, simpan untuk mengajukan ulang)' : ''}.
+          Setelah disetujui, perubahan oleh Administrator Unit atau Administrator Perusahaan.
+        </p>
+      ` : `
+        <p class="text-small text-secondary">Lokasi Pribadi, hanya terlihat oleh Anda.</p>
+      `}
 
 
       ${mdFormActions()}
@@ -10899,9 +10934,13 @@ document.addEventListener('submit', async event => {
 
     if (form.getAttribute('id') === 'mdLocationForm') {
 
-      payload.active =
+            payload.active =
 
         form.elements.active.checked;
+
+      const teamInput = form.querySelector('[name="team"]:checked');
+
+      payload.team = !!teamInput && teamInput.value === '1';
 
       result = await callServer(
 
@@ -12126,9 +12165,10 @@ function openWKForm(id = '') {
 
   );
 
-  const locations = data.locations.filter(item =>
+    const locations = data.locations.filter(item =>
 
-    item.active || item.id === work.locationId
+    (item.active && (!item.team || !item.approval || item.approval === 'Disetujui')) ||
+    item.id === work.locationId
 
   );
 
@@ -12273,19 +12313,12 @@ function openWKForm(id = '') {
 
             ${wkOption('','Tanpa Lokasi',work.locationId)}
 
-            ${locations.map(item =>
-
-              wkOption(
-
-                item.id,
-
-                item.name + (item.active ? '' : ' (Nonaktif)'),
-
-                work.locationId
-
-              )
-
-            ).join('')}
+                        ${locations.map(item => `
+              <option value="${escapeHtml(item.id)}" data-team="${item.team === false ? '0' : '1'}"
+                ${String(item.id) === String(work.locationId) ? 'selected' : ''}>
+                ${escapeHtml(item.name + (item.team === false ? ' (Pribadi)' : '') + (item.active ? '' : ' (Nonaktif)'))}
+              </option>
+            `).join('')}
 
           </select>
 
@@ -16073,11 +16106,26 @@ function tmFilterCategories(form) {
 
   });
 
-  if (team && select.value && !wo.has(select.value)) {
+    if (team && select.value && !wo.has(select.value)) {
 
     select.value = '';
 
     select.dispatchEvent(new Event('change', { bubbles: true }));
+
+  }
+
+  // Lokasi: Work Order tim hanya Lokasi Tim; pekerjaan pribadi boleh keduanya.
+  const location = form.querySelector('[name="locationId"]');
+
+  if (location) {
+
+    Array.from(location.options).forEach(option => {
+      if (option.value) option.hidden = team && option.dataset.team === '0';
+    });
+
+    const chosen = location.options[location.selectedIndex];
+
+    if (team && chosen && chosen.dataset.team === '0') location.value = '';
 
   }
 
@@ -21410,7 +21458,23 @@ function orgApprovalView() {
               </div>
               <div class="org-actions">
                 <button type="button" class="wt-btn wt-btn-primary" data-org="cat-approve" data-id="${escapeHtml(c.id)}">Setujui</button>
-                <button type="button" class="wt-btn wt-btn-outline" data-org="cat-reject" data-id="${escapeHtml(c.id)}">Tolak</button>
+                                <button type="button" class="wt-btn wt-btn-outline" data-org="cat-reject" data-id="${escapeHtml(c.id)}">Tolak</button>
+              </div>
+            </div>`).join('')}</div>
+        </section>` : ''}
+
+      ${(a.locations || []).length ? `
+        <section class="wt-card">
+          <h3 style="margin-top:0">Lokasi Tim</h3>
+          <div class="org-list">${a.locations.map(l => `
+            <div class="org-item">
+              <div>
+                <strong>${escapeHtml(l.name)}</strong>
+                <small>Diajukan ${escapeHtml(l.by)}${l.unit ? ' · ' + escapeHtml(l.unit) : ''}${l.address ? ' · ' + escapeHtml(l.address) : ''}</small>
+              </div>
+              <div class="org-actions">
+                <button type="button" class="wt-btn wt-btn-primary" data-org="loc-approve" data-id="${escapeHtml(l.id)}">Setujui</button>
+                <button type="button" class="wt-btn wt-btn-outline" data-org="loc-reject" data-id="${escapeHtml(l.id)}">Tolak</button>
               </div>
             </div>`).join('')}</div>
         </section>` : ''}
@@ -21572,6 +21636,11 @@ document.addEventListener('click', event => {
     case 'mem-approve':
     case 'mem-reject':
       orgRun('decideTeamMember', { workId: button.dataset.work, userId: button.dataset.user, approve: action === 'mem-approve' }, button);
+      break;
+
+        case 'loc-approve':
+    case 'loc-reject':
+      orgRun('decideLocation', { id, approve: action === 'loc-approve' }, button);
       break;
 
     case 'cat-approve':
