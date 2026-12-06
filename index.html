@@ -19636,29 +19636,74 @@ function hideAuthScreen() {
 }
 
 
-/* Daftar perusahaan untuk pendaftaran. */
+/* Daftar perusahaan untuk pendaftaran.
+   Kotak pilihan selalu tampil; daftar dimuat ulang bila gagal. */
+let AC_COMPANIES_ = null;
+
+function acFillCompanies_(list, failed) {
+
+  const box = byId('authCompanyBox');
+
+  const select = byId('authCompany');
+
+  const retry = byId('authCompanyRetry');
+
+  if (!box || !select) return;
+
+  box.hidden = false;
+
+  if (retry) retry.hidden = !failed;
+
+  if (!list) {
+    select.innerHTML = `<option value="">${failed ? 'Gagal memuat daftar perusahaan' : 'Memuat daftar perusahaan...'}</option>`;
+    select.disabled = !failed;
+    return;
+  }
+
+  const current = select.value;
+
+  select.disabled = false;
+
+  select.innerHTML = '<option value="">Pilih perusahaan</option>' +
+    list.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('');
+
+  if (current && list.some(item => item.id === current)) select.value = current;
+  else if (list.length === 1) select.value = list[0].id;
+
+}
+
 async function acLoadCompanies() {
 
-  try {
-
-    const list = await callAuth('authListCompanies');
-
-    const box = byId('authCompanyBox');
-
-    const select = byId('authCompany');
-
-    if (!box || !select || !list || !list.length) return;
-
-    select.innerHTML = '<option value="">Pilih perusahaan</option>' +
-      list.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('');
-
-    if (list.length === 1) select.value = list[0].id;
-
-    box.hidden = false;
-
-  } catch (error) {
-    // pendaftaran tetap bisa dilanjutkan; server memvalidasi
+  if (AC_COMPANIES_) {
+    acFillCompanies_(AC_COMPANIES_);
+    return AC_COMPANIES_;
   }
+
+  acFillCompanies_(null, false);
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+
+    try {
+
+      const list = await callAuth('authListCompanies');
+
+      AC_COMPANIES_ = Array.isArray(list) ? list : [];
+
+      acFillCompanies_(AC_COMPANIES_);
+
+      return AC_COMPANIES_;
+
+    } catch (error) {
+
+      await new Promise(resolve => setTimeout(resolve, 1200 * (attempt + 1)));
+
+    }
+
+  }
+
+  acFillCompanies_(null, true);
+
+  return null;
 
 }
 
@@ -19722,7 +19767,10 @@ function renderAuthForm(message, type, email) {
 
         <div id="authCompanyBox" hidden>
           <label class="wt-label" for="authCompany">Perusahaan / Organisasi</label>
-          <select class="wt-input" id="authCompany" name="companyId"></select>
+                    <select class="wt-input" id="authCompany" name="companyId"></select>
+          <button type="button" class="auth-link" id="authCompanyRetry" data-auth="company-retry" hidden>
+            Muat ulang daftar perusahaan
+          </button>
           <small class="text-secondary">Akses disetujui Administrator perusahaan yang dipilih.</small>
         </div>
       `}
@@ -20070,11 +20118,30 @@ async function submitAuthForm(form) {
   if (acState.mode === 'register') {
 
     if (!String(data.name || '').trim()) {
-      return setAuthMessage('Nama wajib diisi.');
+            return setAuthMessage('Nama wajib diisi.');
     }
 
     if (pin !== String(data.pin2 || '').trim()) {
       return setAuthMessage('Ulangi PIN tidak sama.');
+    }
+
+    // Daftar perusahaan belum termuat: muat dulu sebelum mendaftar.
+    if (!data.companyId) {
+
+      setAuthMessage('Memuat daftar perusahaan...', 'success');
+
+      const list = await acLoadCompanies();
+
+      if (list && list.length === 1) data.companyId = list[0].id;
+
+      if (list && list.length && !data.companyId) {
+        return setAuthMessage('Pilih perusahaan Anda.');
+      }
+
+      if (!list) {
+        return setAuthMessage('Daftar perusahaan gagal dimuat. Periksa koneksi lalu ketuk "Muat ulang daftar perusahaan".');
+      }
+
     }
 
   }
@@ -20641,7 +20708,13 @@ async function runAccessAction(action, userId, button) {
 
 document.addEventListener('click', event => {
 
-  const authButton = event.target.closest('[data-auth]');
+    const authButton = event.target.closest('[data-auth]');
+
+  if (authButton && authButton.dataset.auth === 'company-retry') {
+    AC_COMPANIES_ = null;
+    acLoadCompanies();
+    return;
+  }
 
   if (authButton && ['forgot', 'back'].includes(authButton.dataset.auth)) {
 
