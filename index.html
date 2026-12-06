@@ -1074,6 +1074,47 @@
 
   }
 
+    .dash-presence { margin-bottom: 18px; }
+
+  .dash-presence .section-header { flex-wrap: wrap; gap: 6px; }
+
+  .dash-presence-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 10px;
+  }
+
+  .dash-presence-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    min-width: 0;
+  }
+
+  .dash-presence-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  .dash-presence-who strong,
+  .dash-presence-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .dash-presence-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    max-width: 45%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dash-presence-tag svg { width: 13px; height: 13px; flex-shrink: 0; }
+
   .dashboard-grid {
 
     display: grid;
@@ -6102,6 +6143,8 @@ console.log('[WorkTrack] FormGuard loaded');
       </div>
 
 
+            ${renderUnitPresence(data.presence)}
+
       <div class="dashboard-grid">
 
         <section class="wt-card">
@@ -6231,6 +6274,54 @@ console.log('[WorkTrack] FormGuard loaded');
   /* ========================================
      RENDER ACTIVE WORKS
   ======================================== */
+
+    /* Pergerakan pegawai satu unit hari ini. */
+  function renderUnitPresence(p) {
+
+    if (!p || !p.people || !p.people.length) return '';
+
+    const tone = {
+      field: 'background:#E0F2FE;color:#0369A1',
+      office: 'background:#DCFCE7;color:#15803D',
+      off: 'background:#F1F5F9;color:#64748B'
+    };
+
+    const icon = { field: 'map-pin', office: 'building-2', off: 'moon' };
+
+    return `
+
+      <section class="wt-card dash-presence">
+
+        <div class="section-header">
+          <h3>Posisi Pegawai Hari Ini${p.unit ? ' · ' + escapeHtml(p.unit) : ''}</h3>
+          <small class="text-secondary">
+            ${p.counts.field} di lapangan · ${p.counts.office} di kantor${p.counts.off ? ' · ' + p.counts.off + ' libur' : ''}
+          </small>
+        </div>
+
+        <div class="dash-presence-list">
+          ${p.people.map(item => `
+            <div class="dash-presence-row">
+              <div class="avatar">${escapeHtml(initials(item.name))}</div>
+              <div class="dash-presence-who">
+                <strong>${escapeHtml(item.name)}</strong>
+                <small class="text-secondary">${escapeHtml([item.position, item.role, item.divisi].filter(Boolean).join(' · '))}</small>
+                ${item.works.length ? `<small class="text-secondary">${item.works.map(w => escapeHtml(w.name) + (w.type === 'Tim' ? ' (Tim)' : '')).join(', ')}</small>` : ''}
+              </div>
+              <span class="dash-presence-tag" style="${tone[item.status]}">
+                <i data-lucide="${icon[item.status]}"></i>
+                ${escapeHtml(item.label)}
+              </span>
+            </div>
+          `).join('')}
+        </div>
+
+      </section>
+
+    `;
+
+  }
+
 
   function renderActiveWorks(works) {
 
