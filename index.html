@@ -13598,7 +13598,14 @@ document.addEventListener('submit', async event => {
 
       delete payload.tmOutage;
 
-      if (tmFormIsTeam(form)) {
+            const typeInput = form.querySelector('[name="workType"]:checked') ||
+        form.querySelector('input[type="hidden"][name="workType"]');
+
+      if (typeInput && typeInput.value === 'Divisi') {
+
+        payload.workType = 'Divisi';
+
+      } else if (tmFormIsTeam(form)) {
 
         payload.workType = 'Tim';
 
@@ -15749,9 +15756,9 @@ function tmFormSection(existing) {
 
       ${existing ? `
 
-        <input type="hidden" name="workType" value="Tim">
+                <input type="hidden" name="workType" value="${existing.noTeam ? 'Divisi' : 'Tim'}">
 
-        <label class="wt-label">Work Order Tim</label>
+        <label class="wt-label">${existing.noTeam ? 'Pekerjaan Divisi (tanpa tim, tanpa WP)' : 'Work Order Tim'}</label>
 
       ` : `
 
@@ -15764,22 +15771,28 @@ function tmFormSection(existing) {
             <span>Pribadi (hanya saya)</span>
           </label>
 
-          <label class="wk-choice">
+                    <label class="wk-choice">
             <input type="radio" name="workType" value="Tim">
             <span>Work Order Tim</span>
           </label>
+
+          ${data.workRole === 'LEADER' ? `
+            <label class="wk-choice">
+              <input type="radio" name="workType" value="Divisi">
+              <span>Pekerjaan Divisi (tanpa tim, tanpa WP)</span>
+            </label>
+          ` : ''}
 
         </div>
 
       `}
 
-      <div class="tm-fields" id="tmTeamFields" ${team ? '' : 'hidden'}>
+      <div class="tm-fields" id="tmTeamFields" ${team && !existing.noTeam ? '' : 'hidden'}>
 
         <div class="wk-notice">
-          Work Order tim memakai kategori Pemeliharaan Rutin,
-          Pemeliharaan Non Rutin, Emergency atau Survey, dan
-          memerlukan dokumen WP (PDF). WP diunggah dari detail
-          pekerjaan setelah disimpan.
+                    ${data.workRole === 'STAFF_KHUSUS'
+            ? 'Sebagai Staff Khusus, Anda membuat Work Order tim untuk divisi Anda dan tidak memerlukan dokumen WP.'
+            : 'Work Order tim memakai kategori Pemeliharaan Rutin, Pemeliharaan Non Rutin, Emergency atau Survey, dan memerlukan dokumen WP (PDF). WP diunggah dari detail pekerjaan setelah disimpan.'}
         </div>
 
         <div>
@@ -15868,7 +15881,7 @@ function tmFormIsTeam(form) {
   const checked = form.querySelector('[name="workType"]:checked') ||
     form.querySelector('input[type="hidden"][name="workType"]');
 
-  return !!checked && checked.value === 'Tim';
+    return !!checked && (checked.value === 'Tim' || checked.value === 'Divisi');
 
 }
 
@@ -15967,7 +15980,7 @@ function tmCardBadges(work) {
 
     <div class="tm-badges" style="margin-bottom:8px">
 
-      <span class="wt-badge tm-badge-team">Work Order Tim</span>
+            <span class="wt-badge tm-badge-team">${work.noTeam ? 'Pekerjaan Divisi' : 'Work Order Tim'}</span>
 
       ${work.outage ? `
         <span class="wt-badge ${work.outage === 'Padam' ? 'tm-badge-padam' : 'tm-badge-nopadam'}">
@@ -15975,7 +15988,7 @@ function tmCardBadges(work) {
         </span>
       ` : ''}
 
-      ${!work.wp && !['Completed', 'Cancelled'].includes(work.status) ? `
+      ${!work.wp && !work.noWp && !['Completed', 'Cancelled'].includes(work.status) ? `
         <span class="wt-badge tm-badge-warn">
           ${work.wpRule === 'start' ? 'WP wajib, belum ada' : 'WP belum ada'}
         </span>
@@ -16064,7 +16077,7 @@ function tmDetailSection(detail) {
     <div class="tm-box">
 
       <div class="tm-badges">
-        <span class="wt-badge tm-badge-team">Work Order Tim</span>
+              <span class="wt-badge tm-badge-team">${w.noTeam ? 'Pekerjaan Divisi' : 'Work Order Tim'}</span>
         ${w.outage ? `
           <span class="wt-badge ${w.outage === 'Padam' ? 'tm-badge-padam' : 'tm-badge-nopadam'}">
             ${escapeHtml(w.outage)}
@@ -16170,7 +16183,9 @@ function tmWpRuleNote(work) {
   const text = {
     start: 'Wajib untuk Pemeliharaan: pekerjaan baru bisa dimulai dan task dicentang setelah WP diunggah.',
     ba: 'Emergency: pekerjaan boleh berjalan, tetapi Berita Acara baru bisa dibuat setelah WP diunggah.'
-  }[work.wpRule] || 'WP opsional untuk kategori ini.';
+    }[work.wpRule] || (work.noWp
+    ? 'Work Order Staff Khusus: dokumen WP tidak diperlukan.'
+    : 'WP opsional untuk kategori ini.');
 
   return `<small class="text-secondary">${escapeHtml(text)}</small>`;
 
@@ -17033,7 +17048,7 @@ document.addEventListener('change', event => {
 
     const fields = byId('tmTeamFields');
 
-    if (fields) fields.hidden = target.value !== 'Tim';
+            if (fields) fields.hidden = target.value !== 'Tim';
 
     tmFilterCategories(target.form);
 
@@ -20861,8 +20876,9 @@ function orgRender() {
   const tabs = [
     ['jabatan', 'Jabatan Saya', 0],
     ['approval', 'Persetujuan', a.total],
-    ['struktur', 'Struktur', 0]
-  ].filter(t => t[0] !== 'struktur' || canStructure || true);
+        ['struktur', 'Struktur', 0],
+    ['tetapkan', 'Tetapkan Jabatan', 0]
+  ].filter(t => t[0] !== 'tetapkan' || (d.assign && d.assign.units.length));
 
   byId('orgBody').innerHTML = `
     <div class="org-tabs">
@@ -20871,7 +20887,7 @@ function orgRender() {
           ${escapeHtml(t[1])}${t[2] ? `<span class="org-count">${t[2]}</span>` : ''}
         </button>`).join('')}
     </div>
-    ${orgState.tab === 'approval' ? orgApprovalView() : orgState.tab === 'struktur' ? orgStructureView() : orgPositionView()}
+    ${orgState.tab === 'approval' ? orgApprovalView() : orgState.tab === 'struktur' ? orgStructureView() : orgState.tab === 'tetapkan' ? orgAssignView() : orgPositionView()}
   `;
 
   refreshIcons();
@@ -20989,8 +21005,78 @@ function orgDivisiOptions(unitId, selected) {
 
   const divisions = orgState.data.divisions.filter(x => x.unitId === unitId && x.active);
 
-  return '<option value="">— Level Unit (Manager / Staff Manager) —</option>' +
+  return '<option value="">— Level Unit (Manager Unit / Staff) —</option>' +
     divisions.map(x => `<option value="${escapeHtml(x.id)}" ${x.id === selected ? 'selected' : ''}>${escapeHtml(x.name)}</option>`).join('');
+
+}
+
+
+/* ---------- TETAPKAN JABATAN (ADMIN) ---------- */
+
+function orgAssignView() {
+
+  const d = orgState.data;
+
+  const assign = d.assign || { units: [], people: [] };
+
+  const units = d.units.filter(u => assign.units.indexOf(u.id) > -1);
+
+  const firstUnit = units[0] ? units[0].id : '';
+
+  const companyName = id => orgName(d.companies, id);
+
+  return `
+    <div class="org-grid">
+      <section class="wt-card">
+        <h3 style="margin-top:0">Tetapkan Jabatan & Role</h3>
+        <p class="text-secondary text-small" style="margin-top:0">
+          Langsung berlaku tanpa antre persetujuan. Riwayat jabatan sebelumnya tetap tersimpan.
+          Role: <b>Manager Unit</b> (melihat semua unit perusahaannya), <b>Leader</b> (membuat Work Order tim),
+          <b>Staff Khusus</b> (membuat Work Order tim di divisinya tanpa dokumen WP; wajib memilih divisi) dan <b>Staff</b>.
+        </p>
+        <form class="org-form" id="orgAssignForm">
+          <div>
+            <label class="wt-label" for="orgAssignUser">Pengguna</label>
+            <select class="wt-input" id="orgAssignUser" name="userId" required>
+              <option value="">Pilih pengguna</option>
+              ${assign.people.map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}${p.position ? ' · ' + escapeHtml(p.position) : ' · belum ada jabatan'}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="wt-label" for="orgAssignUnit">Unit</label>
+            <select class="wt-input" id="orgAssignUnit" name="unitId" required>
+              ${units.map(u => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)}${d.me.isSuper ? ' — ' + escapeHtml(companyName(u.companyId)) : ''}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="wt-label" for="orgAssignDivisi">Divisi</label>
+            <select class="wt-input" id="orgAssignDivisi" name="divisiId">${orgDivisiOptions(firstUnit, '')}</select>
+          </div>
+          <div>
+            <label class="wt-label" for="orgAssignRole">Role</label>
+            <select class="wt-input" id="orgAssignRole" name="role" required>
+              ${d.roles.map(r => `<option value="${escapeHtml(r.value)}" ${r.value === 'STAFF' ? 'selected' : ''}>${escapeHtml(r.label)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="wt-label" for="orgAssignName">Nama Jabatan</label>
+            <input class="wt-input" id="orgAssignName" name="name" maxlength="150" required placeholder="mis. Staff Khusus Pemeliharaan">
+          </div>
+          <div>
+            <label class="wt-label" for="orgAssignStart">Tanggal Mulai</label>
+            <input type="date" class="wt-input" id="orgAssignStart" name="start" required value="${escapeHtml(new Date().toISOString().slice(0, 10))}">
+          </div>
+          <div style="grid-column:1/-1">
+            <label class="wt-label" for="orgAssignNote">Keterangan (opsional)</label>
+            <input class="wt-input" id="orgAssignNote" name="note" maxlength="500">
+          </div>
+          <div style="grid-column:1/-1">
+            <button type="submit" class="wt-btn wt-btn-primary">Tetapkan Jabatan</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  `;
 
 }
 
@@ -21088,7 +21174,7 @@ function orgStructureView() {
       <section class="wt-card">
         <h3 style="margin-top:0">Struktur Organisasi</h3>
         <p class="text-secondary text-small" style="margin-top:0">
-          Perusahaan → Unit (Manager & Staff Manager) → Divisi (Leader & Staff Divisi). Antar perusahaan tidak saling melihat data.
+          Perusahaan → Unit (Manager Unit & Staff) → Divisi (Leader, Staff Khusus & Staff). Antar perusahaan tidak saling melihat data.
         </p>
         <div class="org-tree">
           ${companies.map(c => orgCompanyBlock(c)).join('') || '<p class="text-secondary">Belum ada perusahaan.</p>'}
@@ -21312,14 +21398,45 @@ document.addEventListener('change', event => {
     byId('orgDivisi').innerHTML = orgDivisiOptions(byId('orgUnit').value, '');
   }
 
-  if (target.id === 'orgUnit') {
+    if (target.id === 'orgUnit') {
     byId('orgDivisi').innerHTML = orgDivisiOptions(target.value, '');
+  }
+
+  if (target.id === 'orgAssignUnit') {
+    byId('orgAssignDivisi').innerHTML = orgDivisiOptions(target.value, '');
+  }
+
+  // Pilih pengguna: isi unit/divisi sesuai jabatannya sekarang bila bisa diatur.
+  if (target.id === 'orgAssignUser') {
+    const person = ((orgState.data.assign || {}).people || []).find(p => p.id === target.value);
+    const unitSelect = byId('orgAssignUnit');
+    if (person && person.unitId && [...unitSelect.options].some(o => o.value === person.unitId)) {
+      unitSelect.value = person.unitId;
+      byId('orgAssignDivisi').innerHTML = orgDivisiOptions(person.unitId, person.divisiId);
+    }
   }
 
 });
 
 
 document.addEventListener('submit', event => {
+
+    if (event.target.id === 'orgAssignForm') {
+
+    event.preventDefault();
+
+    const payload = Object.fromEntries(new FormData(event.target).entries());
+
+    if (payload.role === 'STAFF_KHUSUS' && !payload.divisiId) {
+      showToast('Staff Khusus wajib memiliki divisi.', 'error');
+      return;
+    }
+
+    orgRun('assignPosition', payload, event.target.querySelector('[type="submit"]'));
+
+    return;
+
+  }
 
   if (event.target.id !== 'orgRequestForm') return;
 
