@@ -1113,7 +1113,58 @@
     text-overflow: ellipsis;
   }
 
-  .dash-presence-tag svg { width: 13px; height: 13px; flex-shrink: 0; }
+    .dash-presence-tag svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+  .dash-load { margin-bottom: 18px; }
+
+  .dash-load .section-header { flex-wrap: wrap; gap: 6px; }
+
+  .dash-load-note { margin: 0 0 10px; }
+
+  .dash-load-list { display: flex; flex-direction: column; gap: 6px; }
+
+  .dash-load-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+
+  .dash-load-head {
+    border: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary, #64748B);
+    text-transform: uppercase;
+  }
+
+  .dash-load-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+
+  .dash-load-cell b { min-width: 24px; text-align: right; }
+
+  .dash-load-cell small { white-space: nowrap; }
+
+  .dash-load-bar {
+    flex: 1;
+    height: 8px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    overflow: hidden;
+    min-width: 30px;
+  }
+
+  .dash-load-bar span { display: block; height: 100%; border-radius: 999px; }
+
+  @media (max-width: 640px) {
+    .dash-load-row { grid-template-columns: 1fr 1fr; }
+    .dash-load-row .dash-presence-who { grid-column: 1 / -1; }
+    .dash-load-head span:first-child { display: none; }
+  }
 
   .dashboard-grid {
 
@@ -6150,7 +6201,9 @@ console.log('[WorkTrack] FormGuard loaded');
       </div>
 
 
-            ${renderUnitPresence(data.presence)}
+                        ${renderUnitPresence(data.presence)}
+
+      ${renderWorkload(data.workload)}
 
       <div class="dashboard-grid">
 
@@ -6281,6 +6334,65 @@ console.log('[WorkTrack] FormGuard loaded');
   /* ========================================
      RENDER ACTIVE WORKS
   ======================================== */
+
+      /* Beban kerja per pegawai (ikut filter dashboard). */
+  function renderWorkload(w) {
+
+    if (!w) return '';
+
+    const people = w.people || [];
+
+    const maxDays = Math.max(1, ...people.map(p => p.physicalDays));
+
+    const maxAdmin = Math.max(1, ...people.map(p => p.adminWorks));
+
+    const bar = (value, max, color) => `
+      <span class="dash-load-bar"><span style="width:${Math.round(value / max * 100)}%;background:${color}"></span></span>`;
+
+    return `
+
+      <section class="wt-card dash-load">
+
+        <div class="section-header">
+          <h3>Beban Kerja Pegawai</h3>
+          <small class="text-secondary">${people.length} pegawai · ${w.totals.physicalDays} hari fisik · ${w.totals.adminWorks} pekerjaan administrasi</small>
+        </div>
+
+        <p class="text-small text-secondary dash-load-note">
+          <b>Fisik</b>: jumlah hari kerja di Work Order (Tim), dengan atau tanpa WP. Beberapa pekerjaan di hari yang sama dihitung 1 hari.
+          <b>Administrasi</b>: jumlah pekerjaan Program Divisi (Tim). Pekerjaan pribadi tidak dihitung.
+        </p>
+
+        ${people.length ? `
+          <div class="dash-load-list">
+            <div class="dash-load-row dash-load-head">
+              <span>Pegawai</span><span>Fisik (hari)</span><span>Administrasi (pekerjaan)</span>
+            </div>
+            ${people.map(p => `
+              <div class="dash-load-row" data-load-user="${escapeHtml(p.id)}">
+                <div class="dash-presence-who">
+                  <strong>${escapeHtml(p.name)}</strong>
+                  <small class="text-secondary">${escapeHtml([p.position, p.unit, p.divisi].filter(Boolean).join(' · '))}</small>
+                </div>
+                <div class="dash-load-cell" title="${p.physicalWorks} Work Order">
+                  <b>${p.physicalDays}</b>${bar(p.physicalDays, maxDays, '#0D9488')}
+                  <small class="text-secondary">${p.physicalWorks ? p.physicalWorks + ' WO' : ''}</small>
+                </div>
+                <div class="dash-load-cell">
+                  <b>${p.adminWorks}</b>${bar(p.adminWorks, maxAdmin, '#7C3AED')}
+                  <small class="text-secondary">${p.adminWorks ? p.adminDone + ' selesai' : ''}</small>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : `<p class="text-secondary">Belum ada beban kerja tim pada filter ini.</p>`}
+
+      </section>
+
+    `;
+
+  }
+
 
     /* Pergerakan pegawai satu unit hari ini. */
   function renderUnitPresence(p) {
@@ -16351,7 +16463,7 @@ function tmFormSection(existing) {
           </label>
           ` : ''}
 
-          ${data.canCreateTeamWork && data.workRole === 'LEADER' ? `
+                    ${data.canCreateTeamWork && (data.workRole === 'LEADER' || data.isSuper) ? `
           <label class="wk-choice">
             <input type="radio" name="workType" value="TimNoWp">
             <span>Work Order (Tim tanpa WP)</span>
@@ -16648,7 +16760,9 @@ function tmCardBadges(work) {
 
 function tmCardMeta(work) {
 
-  if (!tmIsTeam(work) || tmAccess(work).owner) return '';
+    const acc = tmAccess(work);
+
+  if (!tmIsTeam(work) || (acc.mine !== undefined ? acc.mine : acc.owner)) return '';
 
   return `
     <div class="wk-meta">
