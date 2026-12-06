@@ -13880,6 +13880,12 @@ document.addEventListener('submit', async event => {
 
         payload.workType = 'Divisi';
 
+            } else if (typeInput && typeInput.value === 'TimNoWp') {
+
+        payload.workType = 'TimNoWp';
+
+        payload.team = tmCollectTeam(form);
+
       } else if (typeInput && typeInput.value === 'DivisiTim') {
 
         payload.workType = 'DivisiTim';
@@ -16054,7 +16060,7 @@ function tmFormSection(existing) {
 
                 <input type="hidden" name="workType" value="${existing.noTeam ? 'Divisi' : existing.noSupervisor ? 'DivisiTim' : 'Tim'}">
 
-        <label class="wt-label">${existing.noTeam ? 'Pekerjaan Divisi (tanpa tim, tanpa WP)' : existing.noSupervisor ? tmTypeLabel(existing) + ' (personil tanpa pengawas, tanpa WO/WP)' : 'Work Order Tim'}</label>
+        <label class="wt-label">${tmTypeLabel(existing)}</label>
 
       ` : `
 
@@ -16067,24 +16073,24 @@ function tmFormSection(existing) {
             <span>Pribadi (hanya saya)</span>
           </label>
 
-                              ${data.canCreateTeamWork ? `
+                                        ${data.canCreateTeamWork ? `
           <label class="wk-choice">
             <input type="radio" name="workType" value="Tim">
-            <span>Work Order Tim</span>
+            <span>${data.workRole === 'STAFF_KHUSUS' ? 'Work Order (Tim tanpa WP)' : 'Work Order (Tim)'}</span>
           </label>
           ` : ''}
 
-          ${data.workRole === 'LEADER' ? `
-            <label class="wk-choice">
-              <input type="radio" name="workType" value="Divisi">
-                            <span>Pekerjaan Divisi (tanpa tim, tanpa WP)</span>
-            </label>
-                      ` : ''}
+          ${data.canCreateTeamWork && data.workRole === 'LEADER' ? `
+          <label class="wk-choice">
+            <input type="radio" name="workType" value="TimNoWp">
+            <span>Work Order (Tim tanpa WP)</span>
+          </label>
+          ` : ''}
 
           ${data.canCreateDivTeam ? `
             <label class="wk-choice">
               <input type="radio" name="workType" value="DivisiTim">
-              <span>${data.workRole === 'MANAGER' ? 'Pekerjaan Tim tanpa Pengawas (tanpa WO/WP)' : 'Pekerjaan Divisi Tim (personil tanpa pengawas, tanpa WP)'}</span>
+              <span>${data.workRole === 'MANAGER' ? 'Pekerjaan Tim' : 'Program Divisi (Tim)'}</span>
             </label>
           ` : ''}
 
@@ -16095,13 +16101,19 @@ function tmFormSection(existing) {
       <div class="tm-fields" id="tmTeamFields" ${team && !existing.noTeam ? '' : 'hidden'}>
 
                 <div class="wk-notice" id="tmDivTeamNotice" ${existing && existing.noSupervisor ? '' : 'hidden'}>
-                    Pekerjaan tim tanpa pengawas: pilih personil dari Unit Anda. Tidak memerlukan
-          Pengawas Pekerjaan, Pengawas K3 maupun dokumen WO/WP.
+                              ${data.workRole === 'MANAGER' ? 'Pekerjaan Tim' : 'Program Divisi'}: pilih personil dari Unit Anda
+          untuk memantau progress pekerjaan. Tanpa Pengawas, tanpa Helper (HO), tanpa
+          kondisi Padam dan tanpa dokumen WO/WP.
         </div>
 
         <div id="tmSupervisorFields" ${existing && existing.noSupervisor ? 'hidden' : ''}>
 
-        <div class="wk-notice">
+                <div class="wk-notice" id="tmNoWpNotice" ${existing && existing.noWp && !existing.noSupervisor ? '' : 'hidden'}>
+          Work Order tim tanpa WP: tetap memakai Pengawas Pekerjaan, Pengawas K3
+          dan kondisi Padam, tetapi tidak memerlukan dokumen WP.
+        </div>
+
+        <div class="wk-notice" id="tmWpNotice" ${existing && existing.noWp ? 'hidden' : ''}>
                     ${data.workRole === 'STAFF_KHUSUS'
             ? 'Sebagai Staff Khusus, Anda membuat Work Order tim untuk divisi Anda dan tidak memerlukan dokumen WP.'
             : 'Work Order tim memakai kategori Pemeliharaan Rutin, Pemeliharaan Non Rutin, Emergency atau Survey, dan memerlukan dokumen WP (PDF). WP diunggah dari detail pekerjaan setelah disimpan.'}
@@ -16154,7 +16166,7 @@ function tmFormSection(existing) {
 
         </div>
 
-        <div>
+                <div id="tmHoFields" ${existing && existing.noSupervisor ? 'hidden' : ''}>
 
           <label class="wt-label" for="tmHoCount">
             Kebutuhan Helper (HO)
@@ -16195,7 +16207,7 @@ function tmFormIsTeam(form) {
   const checked = form.querySelector('[name="workType"]:checked') ||
     form.querySelector('input[type="hidden"][name="workType"]');
 
-        return !!checked && ['Tim', 'Divisi', 'DivisiTim'].includes(checked.value);
+            return !!checked && ['Tim', 'TimNoWp', 'Divisi', 'DivisiTim'].includes(checked.value);
 
 }
 
@@ -16213,7 +16225,11 @@ function tmCollectTeam(form) {
     const role = row.dataset.tmRow;
 
     // Divisi Tim: baris PP/PK3 yang disembunyikan tidak ikut dikirim.
-    if (noSupervisor && supervisors.contains(row)) return;
+        if (noSupervisor && supervisors.contains(row)) return;
+
+    const hoBox = form.querySelector('#tmHoFields');
+
+    if (hoBox && hoBox.hidden && hoBox.contains(row)) return;
 
     const selected = row.querySelector('[data-tm-user]').value;
 
@@ -16237,7 +16253,7 @@ function tmCollectTeam(form) {
 
   return {
     members: members,
-    hoCount: Number(byId('tmHoCount') ? byId('tmHoCount').value || 0 : 0),
+        hoCount: noSupervisor ? 0 : Number(byId('tmHoCount') ? byId('tmHoCount').value || 0 : 0),
     outage: outage ? outage.value : ''
   };
 
@@ -16306,9 +16322,10 @@ function tmFilterCategories(form) {
 
 function tmTypeLabel(work) {
 
-  return work.noTeam ? 'Pekerjaan Divisi'
-        : work.noSupervisor ? (work.divisiName || work.divisiId ? 'Pekerjaan Divisi Tim' : 'Pekerjaan Tim tanpa Pengawas')
-    : 'Work Order Tim';
+    return work.noTeam ? 'Pekerjaan Divisi'
+    : work.noSupervisor ? (work.divisiName || work.divisiId ? 'Program Divisi (Tim)' : 'Pekerjaan Tim')
+    : work.noWp ? 'Work Order (Tim tanpa WP)'
+    : 'Work Order (Tim)';
 
 }
 
@@ -17895,13 +17912,16 @@ document.addEventListener('change', event => {
 
     const fields = byId('tmTeamFields');
 
-                if (fields) fields.hidden = !['Tim', 'DivisiTim'].includes(target.value);
+                    if (fields) fields.hidden = !['Tim', 'TimNoWp', 'DivisiTim'].includes(target.value);
 
     const divTeam = target.value === 'DivisiTim';
 
-    if (byId('tmSupervisorFields')) byId('tmSupervisorFields').hidden = divTeam;
+    const noWp = target.value === 'TimNoWp';
 
-    if (byId('tmDivTeamNotice')) byId('tmDivTeamNotice').hidden = !divTeam;
+    [['tmSupervisorFields', divTeam], ['tmHoFields', divTeam], ['tmDivTeamNotice', !divTeam],
+      ['tmNoWpNotice', !noWp], ['tmWpNotice', noWp]].forEach(pair => {
+      if (byId(pair[0])) byId(pair[0]).hidden = pair[1];
+    });
 
     tmFilterCategories(target.form);
 
