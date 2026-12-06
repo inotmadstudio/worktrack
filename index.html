@@ -14106,7 +14106,7 @@ function renderTKPanel(detail) {
 
         <span class="tk-count">
 
-          ${completed.length}/${tasks.length} selesai
+                    ${completed.filter(item => !item.system).length}/${tasks.filter(item => !item.system).length} selesai
 
         </span>
 
@@ -14460,6 +14460,7 @@ function renderTKCard(task, detail) {
                     ${task.note || task.system ? `
             <div class="tk-note">
               ${escapeHtml(task.note || 'Ajukan SPPD untuk pekerjaan ini. Berlaku 3 bulan setelah pekerjaan selesai.')}
+              ${task.system ? '<br><small>Task SPPD tidak dihitung dalam progress pekerjaan.</small>' : ''}
             </div>
           ` : ''}
 
@@ -16391,7 +16392,9 @@ function tmDetailSection(detail) {
 
   const tasks = detail.tasks || [];
 
-  const done = tasks.length > 0 && tasks.every(item => item.checked);
+    const counted = tasks.filter(item => !item.system);
+
+  const done = counted.length > 0 && counted.every(item => item.checked);
 
   const baBlocked = !!w.wpRule && !w.wp;
 
