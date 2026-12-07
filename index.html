@@ -1994,6 +1994,16 @@
     color: var(--cancelled);
   }
 
+  .um-sign-preview {
+    min-height: 60px;
+    padding: 8px;
+    border: 1px dashed var(--border, #ccc);
+    border-radius: 8px;
+    background: #fff;
+    color: #555;
+    font-size: 12px;
+  }
+
   .um-form {
     display: grid;
     gap: 16px;
@@ -7608,12 +7618,27 @@ function renderUMProfile() {
 
       </div>
 
-      <div class="profile-row">
+            <div class="profile-row">
 
         <small>Role</small>
 
         <strong>${escapeHtml(user.workRole || '-')}</strong>
 
+      </div>
+
+      <div class="profile-row">
+        <small>NIP</small>
+        <strong>${escapeHtml(user.nip || '-')}</strong>
+      </div>
+
+      <div class="profile-row">
+        <small>Grade</small>
+        <strong>${escapeHtml(user.grade || '-')}</strong>
+      </div>
+
+      <div class="profile-row">
+        <small>Tanda Tangan</small>
+        <strong style="color:${user.hasSignature ? '#16A34A' : 'var(--text-secondary)'}">${user.hasSignature ? 'Sudah diunggah' : 'Belum diunggah'}</strong>
       </div>
 
       ${user.unit || user.divisi ? `
@@ -8265,10 +8290,35 @@ function openUMProfileForm() {
 
           class="wt-input"
 
-          value="${escapeHtml(user.email)}"
+                    value="${escapeHtml(user.email)}"
 
           disabled>
 
+      </div>
+
+      <div>
+        <label class="wt-label">NIP (Nomor Induk Pegawai)</label>
+        <input name="nip" class="wt-input" maxlength="30" inputmode="numeric"
+          value="${escapeHtml(user.nip || '')}" placeholder="mis. 8912345Z">
+      </div>
+
+      <div>
+        <label class="wt-label">Grade</label>
+        <input name="grade" class="wt-input" maxlength="30"
+          value="${escapeHtml(user.grade || '')}" placeholder="mis. Specific 1">
+      </div>
+
+      <div>
+        <label class="wt-label">Scan Tanda Tangan</label>
+        <div id="umSignPreview" class="um-sign-preview">${user.hasSignature ? 'Memuat...' : 'Belum ada tanda tangan.'}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+          <label class="wt-btn wt-btn-outline" style="cursor:pointer">
+            <i data-lucide="upload"></i> ${user.hasSignature ? 'Ganti' : 'Unggah'} gambar
+            <input type="file" id="umSignFile" accept="image/png,image/jpeg" hidden>
+          </label>
+          ${user.hasSignature ? `<button type="button" class="wt-btn wt-btn-outline ac-danger" data-um="sign-delete">Hapus</button>` : ''}
+        </div>
+        <small class="text-secondary">PNG/JPG, sebaiknya latar putih atau transparan. Dipakai di Berita Acara dan Surat Tugas.</small>
       </div>
 
       ${umFormActions()}
@@ -8277,7 +8327,134 @@ function openUMProfileForm() {
 
   `);
 
+  if (user.hasSignature) umLoadSignature();
+
 }
+
+
+async function umLoadSignature() {
+
+  const box = byId('umSignPreview');
+
+  try {
+    const result = await callServer('getMySignature');
+    if (box) box.innerHTML = result && result.dataUrl
+      ? `<img src="${result.dataUrl}" alt="Tanda tangan" style="max-height:80px;max-width:100%">`
+      : 'Belum ada tanda tangan.';
+  } catch (error) {
+    if (box) box.textContent = 'Gagal memuat tanda tangan.';
+  }
+
+}
+
+
+/* Perkecil gambar tanda tangan (maks 600px) agar ringan. */
+function umSignatureData(file) {
+
+  return new Promise((resolve, reject) => {
+
+    const reader = new FileReader();
+
+    reader.onerror = () => reject(new Error('Gagal membaca gambar.'));
+
+    reader.onload = () => {
+
+      const img = new Image();
+
+      img.onerror = () => reject(new Error('File bukan gambar.'));
+
+      img.onload = () => {
+
+        const scale = Math.min(1, 600 / Math.max(img.width, img.height));
+
+        const canvas = document.createElement('canvas');
+
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        let data = canvas.toDataURL('image/png');
+
+        if (data.length > 380000) {
+          const flat = document.createElement('canvas');
+          flat.width = canvas.width;
+          flat.height = canvas.height;
+          const ctx = flat.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, flat.width, flat.height);
+          ctx.drawImage(canvas, 0, 0);
+          data = flat.toDataURL('image/jpeg', 0.85);
+        }
+
+        resolve(data);
+
+      };
+
+      img.src = reader.result;
+
+    };
+
+    reader.readAsDataURL(file);
+
+  });
+
+}
+
+
+async function umAfterSignatureChange(message) {
+
+  showToast(message);
+
+  try { await refreshUMSession(); } catch (error) { /* abaikan */ }
+
+  closeModal();
+
+  if (state.currentPage === 'profile') await renderUserManagement(umState.tab);
+
+}
+
+
+document.addEventListener('change', async event => {
+
+  if (!event.target || event.target.id !== 'umSignFile') return;
+
+  const file = event.target.files && event.target.files[0];
+
+  if (!file) return;
+
+  const box = byId('umSignPreview');
+
+  try {
+    if (box) box.textContent = 'Mengunggah...';
+    const dataUrl = await umSignatureData(file);
+    const result = await callServer('uploadMySignature', { dataUrl: dataUrl });
+    await umAfterSignatureChange(result.message);
+  } catch (error) {
+    if (box) box.textContent = 'Gagal: ' + error.message;
+  }
+
+});
+
+
+document.addEventListener('click', async event => {
+
+  const button = event.target.closest && event.target.closest('[data-um="sign-delete"]');
+
+  if (!button) return;
+
+  button.disabled = true;
+
+  try {
+    const result = await callServer('deleteMySignature');
+    await umAfterSignatureChange(result.message);
+  } catch (error) {
+    button.disabled = false;
+    showToast(error.message, 'error');
+  }
+
+});
 
 
 /* ==========================================
@@ -17187,7 +17364,11 @@ function tmBaForm(detail) {
         </label>
       `).join('') : '<p class="text-small text-secondary" style="margin:0">Belum ada file PDF di pekerjaan ini.</p>'}
 
-      <h4 style="margin:14px 0 6px">Penandatangan</h4>
+            <h4 style="margin:14px 0 6px">Penandatangan</h4>
+      <label class="md-checkbox" style="display:block;margin-bottom:6px">
+        <input type="checkbox" id="tmBaSignature" checked>
+        Sertakan tanda tangan &amp; NIP dari profil (bila nama penandatangan sama dengan nama pengguna)
+      </label>
       <datalist id="tmBaNames">${names.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
       <div id="tmBaSigners">${tmBaDefaultSigners(w).map(tmBaSignerRow).join('')}</div>
       <div class="tm-actions">
@@ -17275,7 +17456,11 @@ async function tmGenerateBa(workId) {
       if (input.checked) files.push({ kind: input.dataset.baFile, id: input.dataset.baFileId, name: input.dataset.baFileName });
     });
 
-    options.docs = files.map(f => f.name);
+        options.docs = files.map(f => f.name);
+
+    const signBox = byId('tmBaSignature');
+
+    options.signature = !signBox || signBox.checked;
 
     options.signers = Array.from(form.querySelectorAll('.tm-ba-signer')).map(row => ({
       label: row.querySelector('[data-ba-label]').value,
