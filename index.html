@@ -6997,7 +6997,7 @@ console.log('[WorkTrack] FormGuard loaded');
         <div class="section-header">
           <h3>Posisi Pegawai Hari Ini${p.unit ? ' · ' + escapeHtml(p.unit) : ''}</h3>
           <small class="text-secondary">
-            ${p.counts.dinas ? p.counts.dinas + ' dinas luar unit · ' : ''}${p.counts.field} di lapangan · ${p.counts.office} di kantor${p.counts.off ? ' · ' + p.counts.off + ' libur' : ''}
+            ${p.counts.dinas ? p.counts.dinas + ' dinas luar unit · ' : ''}${p.counts.field} di lapangan · ${p.counts.office} di kantor${p.counts.off ? ' · ' + p.counts.off + (p.afterHours && !p.weekend ? ' di luar jam kerja' : ' libur') : ''}${p.afterHours && !p.weekend ? ' · jam kerja ' + escapeHtml(p.workHours || '07.00–17.00') : ''}
           </small>
         </div>
 
