@@ -16595,7 +16595,7 @@ function tmFormSection(existing) {
           ${data.canCreateDivTeam ? `
             <label class="wk-choice">
               <input type="radio" name="workType" value="DivisiTim">
-                            <span>${data.workRole === 'MANAGER' ? 'Pekerjaan Tim' : 'Program Divisi (Tim)'}</span>
+                            <span>${data.divTeamManager || data.workRole === 'MANAGER' ? 'Pekerjaan Tim' : 'Program Divisi (Tim)'}</span>
             </label>
           ` : ''}
 
@@ -16618,7 +16618,7 @@ function tmFormSection(existing) {
         </div>
 
                 <div class="wk-notice" id="tmDivTeamNotice" ${existing && existing.noHo && !existing.wellbeing ? '' : 'hidden'}>
-                              ${data.workRole === 'MANAGER' ? 'Pekerjaan Tim' : 'Program Divisi'}: pilih personil dari Unit Anda
+                              ${data.divTeamManager || data.workRole === 'MANAGER' ? 'Pekerjaan Tim' : 'Program Divisi'}: pilih personil dari Unit Anda
           untuk memantau progress pekerjaan. Tanpa Pengawas, tanpa Helper (HO), tanpa
           kondisi Padam dan tanpa dokumen WO/WP.
         </div>
@@ -22864,7 +22864,8 @@ function orgAssignView() {
           <b>Salah input jabatan?</b> Tetapkan jabatan yang benar dengan <b>tanggal mulai yang sama</b>: jabatan lama otomatis diganti
           dan pekerjaan pada jabatan itu ikut pindah ke unit/divisi yang benar.
                     Role berlaku di setiap level (Unit, Sub Unit, Sub-Sub Unit): <b>Manager</b> dan <b>Staff</b> tanpa divisi (Staff Manager),
-          <b>Leader</b> (Leader Divisi, membuat Work Order tim), <b>Staff Khusus</b> (membuat Work Order tim di divisinya tanpa dokumen WP)
+          <b>Leader</b> (Leader Divisi, membuat Work Order tim), <b>Staff Khusus</b> (dengan divisi: membuat Work Order tim di divisinya tanpa dokumen WP;
+          tanpa divisi = Staff Khusus Manager: membuat Pekerjaan Tim tingkat Manager)
           dan <b>Staff</b> dengan divisi (Staff Divisi). Pekerjaan tim terlihat di unitnya sendiri beserta sub unit di bawahnya.
         </p>
         <form class="org-form" id="orgAssignForm">
@@ -23386,10 +23387,7 @@ document.addEventListener('submit', event => {
 
     const payload = Object.fromEntries(new FormData(event.target).entries());
 
-    if (payload.role === 'STAFF_KHUSUS' && !payload.divisiId) {
-      showToast('Staff Khusus wajib memiliki divisi.', 'error');
-      return;
-    }
+    
 
     orgRun('assignPosition', payload, event.target.querySelector('[type="submit"]'));
 
