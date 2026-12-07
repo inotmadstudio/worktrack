@@ -1459,6 +1459,15 @@
 
   }
 
+    .profile-logout {
+
+    width: 100%;
+    justify-content: center;
+
+    margin-top: 16px;
+
+  }
+
   .quick-menu button {
 
     display: flex;
@@ -6922,11 +6931,11 @@ console.log('[WorkTrack] FormGuard loaded');
             'settings', 'settings', 'Pengaturan'
           )}
 
-          ${quickMenuButton(
+                    ${quickMenuButton(
             'notifications', 'bell', 'Notifikasi'
           )}
 
-        </div>
+                  </div>
 
       </div>
 
@@ -7158,9 +7167,17 @@ console.log('[WorkTrack] FormGuard loaded');
       '[data-page]'
     );
 
-    if (pageButton) {
+        if (pageButton) {
 
       navigate(pageButton.dataset.page);
+
+      return;
+
+    }
+
+    if (event.target.closest('[data-logout]')) {
+
+      if (typeof logoutApp === 'function') logoutApp();
 
       return;
 
@@ -7682,11 +7699,25 @@ function renderUMProfile() {
           'notifications', 'bell', 'Notifikasi'
         )}
 
-        ${quickMenuButton(
+                ${quickMenuButton(
           'organization', 'network', 'Organisasi'
         )}
 
+        ${quickMenuButton(
+          'access', 'shield-check', 'Akun & Akses'
+        )}
+
       </div>
+
+      <button type="button"
+        class="wt-btn wt-btn-outline ac-danger profile-logout"
+        data-logout="1">
+
+        <i data-lucide="log-out"></i>
+
+        Keluar
+
+      </button>
 
     </section>
 
