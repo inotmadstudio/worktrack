@@ -5471,6 +5471,103 @@ console.log('[WorkTrack] FormGuard loaded');
   let apiMutation = { page: '', at: 0 };
 
 
+  /*
+   * CACHE DI PERANGKAT
+   * Data halaman utama juga disimpan di localStorage, sehingga saat
+   * aplikasi dibuka lagi halaman langsung tampil dari data terakhir
+   * lalu diperbarui di latar. Dihapus saat keluar (logout).
+   */
+  const WT_STORE_KEY = 'wt-cache';
+
+  const WT_STORE_FNS = [
+    'getAppInit', 'getDashboardData', 'getWorkManagementData', 'getReminderData',
+    'getCalendarData', 'getApprovals', 'getMySppd', 'getOrgData'
+  ];
+
+  const WT_STORE_MAX_ENTRY = 1500000;
+
+  let wtStoreTimer = null;
+
+
+  function wtStoreOwner_(token) {
+
+    let hash = 5381;
+
+    for (let i = 0; i < token.length; i++) hash = ((hash << 5) + hash + token.charCodeAt(i)) | 0;
+
+    return 'u' + (hash >>> 0).toString(36);
+
+  }
+
+
+  function wtStoreLoad_(token) {
+
+    if (!token) return;
+
+    try {
+
+      const saved = JSON.parse(localStorage.getItem(WT_STORE_KEY) || 'null');
+
+      if (!saved || saved.owner !== wtStoreOwner_(token) || !saved.entries) return;
+
+      Object.keys(saved.entries).forEach(key => {
+        const item = saved.entries[key];
+        if (!item || typeof item.text !== 'string') return;
+        apiCache.set(key, { data: JSON.parse(item.text), text: item.text, at: item.at || 0, dirty: true, stored: true });
+      });
+
+    } catch (error) {
+      // Cache rusak: abaikan, data dimuat ulang dari server.
+    }
+
+  }
+
+
+  function wtStoreSave_() {
+
+    clearTimeout(wtStoreTimer);
+
+    wtStoreTimer = setTimeout(() => {
+
+      const token = getSessionToken();
+
+      if (!token || apiCacheOwner !== token) return;
+
+      const entries = [];
+
+      apiCache.forEach((entry, key) => {
+        const fn = key.split('|')[0];
+        if (WT_STORE_FNS.includes(fn) && entry.text && entry.text.length <= WT_STORE_MAX_ENTRY) {
+          entries.push([key, { text: entry.text, at: entry.at }]);
+        }
+      });
+
+      // Bila penyimpanan penuh, buang entri terbesar lalu coba lagi.
+      entries.sort((a, b) => a[1].text.length - b[1].text.length);
+
+      while (entries.length) {
+        try {
+          localStorage.setItem(WT_STORE_KEY, JSON.stringify({ owner: wtStoreOwner_(token), entries: Object.fromEntries(entries) }));
+          return;
+        } catch (error) {
+          entries.pop();
+        }
+      }
+
+      wtStoreClear_();
+
+    }, 800);
+
+  }
+
+
+  function wtStoreClear_() {
+
+    try { localStorage.removeItem(WT_STORE_KEY); } catch (error) { /* abaikan */ }
+
+  }
+
+
   function apiCacheReset_() {
 
     const token = getSessionToken();
@@ -5479,7 +5576,17 @@ console.log('[WorkTrack] FormGuard loaded');
       apiCache.clear();
       apiInflight.clear();
       apiCacheOwner = token;
+      wtStoreLoad_(token);
     }
+
+  }
+
+
+  function apiCachePut_(key, data) {
+
+    apiCache.set(key, { data: data, text: JSON.stringify(data), at: Date.now(), dirty: false });
+
+    wtStoreSave_();
 
   }
 
@@ -5499,9 +5606,7 @@ console.log('[WorkTrack] FormGuard loaded');
 
     const promise = callServerRaw_(functionName, args)
       .then(data => {
-        if (owner === apiCacheOwner) {
-          apiCache.set(key, { data: data, text: JSON.stringify(data), at: Date.now(), dirty: false });
-        }
+        if (owner === apiCacheOwner) apiCachePut_(key, data);
         return data;
       })
       .finally(() => apiInflight.delete(key));
@@ -5596,6 +5701,9 @@ console.log('[WorkTrack] FormGuard loaded');
 
       const result = await callServerRaw_(functionName, args);
 
+      // Pengambilan data (get...) tidak mengubah apa pun.
+      if (/^get/.test(functionName)) return result;
+
       // Aksi berhasil: semua data halaman dianggap usang.
       apiCache.forEach(entry => { entry.dirty = true; });
 
@@ -5631,10 +5739,10 @@ console.log('[WorkTrack] FormGuard loaded');
 
     try {
 
-      return await runServer_(
+      return apiUnpack_(await runServer_(
         'api',
-        [getSessionToken(), functionName, args]
-      );
+        [getSessionToken(), functionName, args, { pack: 1 }]
+      ));
 
     } catch (error) {
 
@@ -5664,6 +5772,35 @@ console.log('[WorkTrack] FormGuard loaded');
       throw error;
 
     }
+
+  }
+
+
+  /* Buka kembali daftar yang dikompres server (apiPack_). */
+  function apiUnpack_(data, depth = 0) {
+
+    if (!data || typeof data !== 'object' || depth > 2) return data;
+
+    if (data.__pk === 1 && Array.isArray(data.c) && Array.isArray(data.r)) {
+      const objs = data.o || [];
+      return data.r.map(row => {
+        const item = {};
+        data.c.forEach((key, i) => {
+          const value = row[i];
+          item[key] = Array.isArray(value) ? JSON.parse(objs[value[0]]) : value;
+        });
+        return item;
+      });
+    }
+
+    if (Array.isArray(data)) return data;
+
+    Object.keys(data).forEach(key => {
+      const value = data[key];
+      if (value && typeof value === 'object' && !Array.isArray(value)) data[key] = apiUnpack_(value, depth + 1);
+    });
+
+    return data;
 
   }
 
@@ -5708,17 +5845,15 @@ console.log('[WorkTrack] FormGuard loaded');
 
     }
 
-    try {
-
-      const response = await callServer(
-        'getAppInit'
-      );
+    const applyInit = (response, setPeriod) => {
 
       state.user = response.user;
       state.app = response.app;
 
-      state.filter.year = response.year;
-      state.filter.month = response.month;
+      if (setPeriod) {
+        state.filter.year = response.year;
+        state.filter.month = response.month;
+      }
 
       state.theme = getLocal('wt-theme') ||
         response.settings.theme ||
@@ -5728,12 +5863,84 @@ console.log('[WorkTrack] FormGuard loaded');
 
       updateUserInterface(response);
 
+    };
+
+    const openApp = () => {
+
       byId('loadingScreen').hidden = true;
             byId('app').hidden = false;
 
       if (!wtOpenTarget_(wtTakeLinkTarget_())) navigate('dashboard');
 
       setTimeout(prefetchPages_, 2500);
+
+    };
+
+    try {
+
+      apiCacheReset_();
+
+      // Satu panggilan: data awal + Dashboard bulan berjalan.
+      const dashArgs = [{ ...state.filter }];
+
+      const dashKey = 'getDashboardData|' + JSON.stringify(dashArgs);
+
+      const cachedInit = apiCache.get('getAppInit');
+
+      const cachedDash = apiCache.get(dashKey);
+
+      const dashBefore = cachedDash ? cachedDash.text : '';
+
+      const initCall = callServerRaw_('getAppInit', [{ dashboard: dashArgs[0] }])
+        .then(response => {
+          const dashboard = response.dashboard;
+          delete response.dashboard;
+          apiCachePut_('getAppInit', response);
+          if (dashboard) apiCachePut_(dashKey, dashboard);
+          return { response: response, dashboard: dashboard };
+        });
+
+      // Dashboard menunggu hasil panggilan gabungan, bukan memanggil lagi.
+      const dashCall = initCall.then(result => result.dashboard || callServerRaw_('getDashboardData', dashArgs).then(data => {
+        apiCachePut_(dashKey, data);
+        return data;
+      }));
+
+      dashCall.catch(() => {});
+
+      if (cachedInit) {
+
+        // Tampil langsung dari data terakhir di perangkat, lalu perbarui di latar.
+        if (cachedDash) { cachedDash.dirty = false; cachedDash.at = Date.now(); }
+        else apiInflight.set(dashKey, dashCall.finally(() => apiInflight.delete(dashKey)));
+
+        const cached = apiClone_(cachedInit.data);
+
+        cached.serverDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+
+        applyInit(cached, false);
+
+        openApp();
+
+        initCall
+          .then(result => {
+            applyInit(apiClone_(result.response), false);
+            const after = apiCache.get(dashKey);
+            if (cachedDash && after && after.text !== dashBefore) rerenderCurrentPage_('dashboard');
+          })
+          .catch(() => {});
+
+        return;
+
+      }
+
+      apiInflight.set(dashKey, dashCall.finally(() => apiInflight.delete(dashKey)));
+
+      const result = await initCall;
+
+      applyInit(apiClone_(result.response), true);
+
+      openApp();
 
     } catch (error) {
 
@@ -9262,6 +9469,10 @@ async function refreshUMSession() {
   state.user = response.user;
 
   state.app = response.app;
+
+  delete response.dashboard;
+
+  if (typeof apiCachePut_ === 'function') apiCachePut_('getAppInit', response);
 
   updateUserInterface(response);
 
@@ -12935,6 +13146,22 @@ function openWKForm(id = '') {
   if (id && !existing) {
 
     showToast('Pekerjaan tidak ditemukan.', 'error');
+
+    return;
+
+  }
+
+
+  // Uraian di daftar dipotong: ambil uraian lengkap dulu sebelum form dibuka.
+  if (existing && existing.descriptionCut) {
+
+    callServer('getWorkDetail', id)
+      .then(detail => {
+        existing.description = String((detail && detail.work && detail.work.description) || existing.description);
+        existing.descriptionCut = false;
+        openWKForm(id);
+      })
+      .catch(error => showToast(error.message, 'error'));
 
     return;
 
@@ -22585,6 +22812,8 @@ async function logoutApp() {
   setSessionToken('');
 
   state.user = null;
+
+  if (typeof wtStoreClear_ === 'function') wtStoreClear_();
 
   try {
     await callAuth('authLogout', token);
