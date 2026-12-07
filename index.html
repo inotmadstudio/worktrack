@@ -1104,13 +1104,14 @@
     align-items: center;
     gap: 4px;
     padding: 4px 8px;
-    border-radius: 999px;
+    border-radius: 10px;
     font-size: 11px;
     font-weight: 600;
-    max-width: 45%;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.3;
+    max-width: 50%;
+    flex-shrink: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
     .dash-presence-tag svg { width: 13px; height: 13px; flex-shrink: 0; }
@@ -1147,6 +1148,8 @@
 
   .dash-load-cell b { min-width: 24px; text-align: right; }
 
+  .dash-load-lbl { display: none; }
+
   .dash-load-cell small { white-space: nowrap; }
 
   .dash-load-bar {
@@ -1161,9 +1164,125 @@
   .dash-load-bar span { display: block; height: 100%; border-radius: 999px; }
 
   @media (max-width: 640px) {
-    .dash-load-row { grid-template-columns: 1fr 1fr 1fr; }
+    .dash-load-row { grid-template-columns: 1fr 1fr 1fr; gap: 8px 10px; align-items: start; }
     .dash-load-row .dash-presence-who { grid-column: 1 / -1; }
-    .dash-load-head span:first-child { display: none; }
+    .dash-load-head { display: none; }
+    .dash-load-cell { flex-wrap: wrap; gap: 4px 6px; }
+    .dash-load-cell b { min-width: 0; text-align: left; }
+    .dash-load-lbl {
+      display: block;
+      width: 100%;
+      font-size: 10px;
+      font-weight: 600;
+      font-style: normal;
+      text-transform: uppercase;
+      color: var(--text-secondary, #64748B);
+    }
+    .dash-load-cell small { width: 100%; }
+  }
+
+  /* FILTER LIPAT (HP) */
+
+  .wt-filter-toggle { display: none; }
+
+  @media (max-width: 767px) {
+
+    .wt-filter-toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      min-height: 42px;
+      flex-basis: 100%;
+    }
+
+    .wt-filter-toggle > span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+
+    .wt-filter-toggle > small { flex: 1; text-align: right; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .wt-filter-toggle svg { width: 16px; height: 16px; }
+
+    .wt-filter-chevron { transition: transform .2s ease; }
+
+    .wt-collapsible.open .wt-filter-chevron { transform: rotate(180deg); }
+
+    .filter-panel.wt-collapsible:not(.open) > :not(.wt-filter-toggle) { display: none !important; }
+
+    .filter-panel.wt-collapsible:not(.open) { padding: 8px; margin-bottom: 14px; }
+
+    .filter-panel.wt-collapsible .wt-filter-toggle { border: 0; padding: 4px 6px; min-height: 34px; }
+
+    .wk-filter-card.wt-collapsible:not(.open) .wk-filter-panel > :not(.wk-filter-search),
+    .wk-filter-card.wt-collapsible:not(.open) .wk-toolbar { display: none !important; }
+
+    .wk-filter-card.wt-collapsible:not(.open) .wk-filter-panel { margin-bottom: 0; }
+
+    .wk-filter-card .wt-filter-toggle { margin-bottom: 10px; }
+
+    /* Kartu statistik ringkas: ikon di kiri, angka & label di kanan. */
+    #dashboardContent .stats-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+
+    .stats-grid .stat-card {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr);
+      column-gap: 10px;
+      align-items: center;
+      padding: 10px 12px;
+    }
+
+    .stat-card .stat-icon { grid-row: 1 / 3; width: 32px; height: 32px; margin: 0; border-radius: 9px; }
+
+    .stat-card .stat-icon svg { width: 17px; height: 17px; }
+
+    .stat-card .stat-number { font-size: 20px; line-height: 1.15; }
+
+    .stat-card .stat-label { margin-top: 0; font-size: 11px; line-height: 1.25; }
+
+  }
+
+  #modalTitle:focus { outline: none; }
+
+  /* BAR LOADING & KERANGKA */
+
+  #wtTopProgress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 3px;
+    width: 0;
+    opacity: 0;
+    background: var(--primary-light, #14B8A6);
+    box-shadow: 0 0 8px var(--primary-light, #14B8A6);
+    z-index: 10000;
+    pointer-events: none;
+    transition: width .25s ease, opacity .3s ease;
+  }
+
+  .wt-sk-wrap { display: flex; flex-direction: column; gap: 14px; }
+
+  .wt-sk-card { display: flex; flex-direction: column; gap: 10px; }
+
+  .wt-sk-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+
+  .wt-sk-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; }
+
+  .wt-sk {
+    display: block;
+    border-radius: 6px;
+    background: linear-gradient(90deg, #EEF2F6 25%, #F8FAFC 50%, #EEF2F6 75%);
+    background-size: 200% 100%;
+    animation: wt-sk-shine 1.2s ease-in-out infinite;
+  }
+
+  @keyframes wt-sk-shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+  @media (max-width: 640px) {
+    .wt-sk-grid { grid-template-columns: 1fr; }
+    .wt-sk-stats { grid-template-columns: 1fr 1fr; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .wt-sk { animation: none; }
   }
 
   .dashboard-grid {
@@ -3061,9 +3180,12 @@
 
   /* WIDE WORK MODAL */
 
-  .modal-panel:has(.wk-form),
+  .modal-panel:has(.wk-form) {
+    max-width: 700px;
+  }
+
   .modal-panel:has(.wk-detail) {
-    max-width: 650px;
+    max-width: 840px;
   }
 
 
@@ -3088,8 +3210,33 @@
       gap: 9px;
     }
 
+    .wk-summary {
+      gap: 8px;
+    }
+
     .wk-summary-card {
-      padding: 13px;
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr);
+      column-gap: 10px;
+      align-items: center;
+      padding: 10px 12px;
+    }
+
+    .wk-summary-card > svg,
+    .wk-summary-card > i {
+      grid-row: 1 / 3;
+      width: 20px;
+      height: 20px;
+    }
+
+    .wk-summary-card strong {
+      font-size: 20px;
+      line-height: 1.15;
+      margin-top: 0;
+    }
+
+    .wk-summary-card small {
+      font-size: 11px;
     }
 
     .wk-card {
@@ -4749,7 +4896,7 @@
         data-page="dashboard">
 
         <i data-lucide="layout-dashboard"></i>
-        <span>Home</span>
+        <span>Beranda</span>
 
       </button>
 
@@ -4757,7 +4904,7 @@
         data-page="works">
 
         <i data-lucide="briefcase-business"></i>
-        <span>Work</span>
+        <span>Pekerjaan</span>
 
       </button>
 
@@ -4948,7 +5095,7 @@ console.log('[WorkTrack] FormGuard loaded');
     },
 
     reminders: {
-      title: 'Routine Reminder',
+      title: 'Reminder Rutin',
       icon: 'bell-ring',
       description:
         'Kelola reminder harian, mingguan dan bulanan.'
@@ -5120,7 +5267,159 @@ console.log('[WorkTrack] FormGuard loaded');
   }
 
 
+  /*
+   * BAR LOADING TIPIS DI ATAS LAYAR
+   * Tampil selama ada permintaan ke server, naik pelan
+   * sampai ~90% lalu penuh saat selesai.
+   */
+  const wtProgress = { pending: 0, value: 0, timer: null, hideTimer: null };
+
+
+  function wtProgressEl_() {
+
+    let el = document.getElementById('wtTopProgress');
+
+    if (!el && document.body) {
+      el = document.createElement('div');
+      el.id = 'wtTopProgress';
+      el.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(el);
+    }
+
+    return el;
+
+  }
+
+
+  function wtProgressStart_() {
+
+    wtProgress.pending++;
+
+    const el = wtProgressEl_();
+
+    if (!el) return;
+
+    clearTimeout(wtProgress.hideTimer);
+
+    if (wtProgress.pending === 1 && !wtProgress.timer) {
+
+      wtProgress.value = 8;
+      el.style.transition = 'none';
+      el.style.width = '0%';
+      el.style.opacity = '1';
+      void el.offsetWidth;
+      el.style.transition = '';
+      el.style.width = wtProgress.value + '%';
+
+      wtProgress.timer = setInterval(() => {
+        wtProgress.value += (90 - wtProgress.value) * 0.08;
+        el.style.width = wtProgress.value.toFixed(1) + '%';
+      }, 250);
+
+    }
+
+  }
+
+
+  function wtProgressDone_() {
+
+    wtProgress.pending = Math.max(0, wtProgress.pending - 1);
+
+    if (wtProgress.pending) return;
+
+    const el = wtProgressEl_();
+
+    clearInterval(wtProgress.timer);
+    wtProgress.timer = null;
+
+    if (!el) return;
+
+    el.style.width = '100%';
+
+    wtProgress.hideTimer = setTimeout(() => {
+      el.style.opacity = '0';
+      wtProgress.hideTimer = setTimeout(() => { el.style.width = '0%'; }, 300);
+    }, 200);
+
+  }
+
+
+  /*
+   * FILTER LIPAT DI HP
+   * Di layar kecil panel filter disembunyikan di balik
+   * tombol "Filter"; status buka/tutup diingat per halaman.
+   */
+  const wtFilterOpen = {};
+
+
+  function wtFilterToggle(key, summary) {
+
+    return `
+      <button type="button" class="wt-btn wt-btn-outline wt-filter-toggle" data-filter-toggle="${key}" aria-expanded="${wtFilterOpen[key] ? 'true' : 'false'}">
+        <span><i data-lucide="sliders-horizontal"></i> Filter</span>
+        <small class="text-secondary">${escapeHtml(summary || '')}</small>
+        <i data-lucide="chevron-down" class="wt-filter-chevron"></i>
+      </button>`;
+
+  }
+
+
+  function wtFilterOpenClass(key) {
+
+    return wtFilterOpen[key] ? ' open' : '';
+
+  }
+
+
+  document.addEventListener('click', event => {
+
+    const button = event.target.closest && event.target.closest('[data-filter-toggle]');
+
+    if (!button) return;
+
+    const key = button.dataset.filterToggle;
+
+    const panel = button.closest('.wt-collapsible');
+
+    wtFilterOpen[key] = !wtFilterOpen[key];
+
+    if (panel) panel.classList.toggle('open', wtFilterOpen[key]);
+
+    button.setAttribute('aria-expanded', wtFilterOpen[key] ? 'true' : 'false');
+
+  });
+
+
+  /* Kerangka abu-abu selama data halaman dimuat. */
+  function wtSkeleton(kind) {
+
+    const line = (w, h) => `<span class="wt-sk" style="width:${w};height:${h || 12}px"></span>`;
+
+    const card = rows => `<div class="wt-card wt-sk-card">${line('40%', 16)}${Array.from({ length: rows }, (_, i) => line((90 - i * 12) + '%')).join('')}</div>`;
+
+    if (kind === 'dashboard') {
+      return `
+        <div class="wt-sk-wrap" aria-busy="true" aria-label="Memuat data">
+          <div class="wt-sk-stats">${Array.from({ length: 4 }, () => `<div class="wt-card wt-sk-card">${line('50%', 10)}${line('30%', 22)}</div>`).join('')}</div>
+          ${card(4)}
+          <div class="wt-sk-grid">${card(5)}${card(5)}</div>
+        </div>`;
+    }
+
+    return `<div class="wt-sk-wrap" aria-busy="true" aria-label="Memuat data">${card(3)}${card(3)}${card(3)}</div>`;
+
+  }
+
+
+  /* Panggilan latar (cek notifikasi berkala) tidak menampilkan bar. */
+  const WT_SILENT_FNS = ['getNotifications'];
+
+
   function runServer_(functionName, args) {
+
+    const silent = functionName === 'api' && args && WT_SILENT_FNS.includes(args[1]);
+
+    if (!silent) wtProgressStart_();
 
     return new Promise((resolve, reject) => {
 
@@ -5136,7 +5435,7 @@ console.log('[WorkTrack] FormGuard loaded');
 
         [functionName](...args);
 
-    });
+    }).finally(() => { if (!silent) wtProgressDone_(); });
 
   }
 
@@ -5847,7 +6146,9 @@ console.log('[WorkTrack] FormGuard loaded');
         true
       )}
 
-      <div class="filter-panel">
+      <div class="filter-panel wt-collapsible${wtFilterOpenClass('dashboard')}">
+
+        ${wtFilterToggle('dashboard', state.filter.mode === 'yearly' ? 'Tahun ' + state.filter.year : MONTHS[state.filter.month - 1] + ' ' + state.filter.year)}
 
         <div class="filter-field filter-mode">
 
@@ -5928,23 +6229,13 @@ console.log('[WorkTrack] FormGuard loaded');
 
           <i data-lucide="refresh-cw"></i>
 
-          Refresh
+          Muat Ulang
 
         </button>
 
       </div>
 
-      <div id="dashboardContent">
-
-        <div class="wt-card empty-state">
-
-          <div class="spinner"></div>
-
-          <p>Memuat data dashboard...</p>
-
-        </div>
-
-      </div>
+      <div id="dashboardContent">${wtSkeleton('dashboard')}</div>
 
     `;
 
@@ -6128,7 +6419,7 @@ console.log('[WorkTrack] FormGuard loaded');
         <div>
 
           <div class="hero-label">
-            Completion Rate · ${period}
+            Tingkat Penyelesaian · ${period}
           </div>
 
           <div class="hero-number">
@@ -6183,22 +6474,22 @@ console.log('[WorkTrack] FormGuard loaded');
         )}
 
         ${statCard(
-          'Completed', s.completed,
+          'Selesai', s.completed,
           'circle-check', '#16A34A'
         )}
 
         ${statCard(
-          'On Progress', s.onProgress,
+          'Dikerjakan', s.onProgress,
           'clock', '#D97706'
         )}
 
         ${statCard(
-          'Planned', s.planned,
+          'Rencana', s.planned,
           'calendar-days', '#2563EB'
         )}
 
         ${statCard(
-          'On Hold', s.onHold,
+          'Ditunda', s.onHold,
           'circle-pause', '#EA580C'
         )}
 
@@ -6256,7 +6547,7 @@ console.log('[WorkTrack] FormGuard loaded');
 
           <div class="section-header">
 
-            <h3>Routine Reminder</h3>
+            <h3>Reminder Rutin</h3>
 
             <button class="section-link"
               data-page="reminders">
@@ -6452,14 +6743,17 @@ console.log('[WorkTrack] FormGuard loaded');
                   <small class="text-secondary">${escapeHtml([p.position, p.unit, p.divisi].filter(Boolean).join(' · '))}</small>
                 </div>
                 <div class="dash-load-cell" title="${p.physicalWorks} Work Order">
+                  <em class="dash-load-lbl">Fisik (hari)</em>
                   <b>${p.physicalDays}</b>${bar(p.physicalDays, maxDays, '#0D9488')}
                   <small class="text-secondary">${p.physicalWorks ? p.physicalWorks + ' WO' : ''}</small>
                 </div>
                 <div class="dash-load-cell">
+                  <em class="dash-load-lbl">Administrasi</em>
                   <b>${p.adminWorks}</b>${bar(p.adminWorks, maxAdmin, '#7C3AED')}
                   <small class="text-secondary">${p.adminWorks ? p.adminDone + ' selesai' : ''}</small>
                 </div>
                 <div class="dash-load-cell" title="${p.dinasWorks || 0} pekerjaan ber-SPPD">
+                  <em class="dash-load-lbl">Dinas luar unit</em>
                   <b>${p.dinasDays || 0}</b>${bar(p.dinasDays || 0, maxDinas, '#EA580C')}
                   <small class="text-secondary">${p.dinasWorks ? p.dinasWorks + ' SPPD' : ''}</small>
                 </div>
@@ -6509,7 +6803,7 @@ console.log('[WorkTrack] FormGuard loaded');
                 <small class="text-secondary">${escapeHtml([item.position, item.role, item.divisi].filter(Boolean).join(' · '))}</small>
                 ${item.works.length ? `<small class="text-secondary">${item.works.map(w => escapeHtml(w.name) + (w.type === 'Tim' ? ' (Tim)' : '')).join(', ')}</small>` : ''}
               </div>
-              <span class="dash-presence-tag" style="${tone[item.status]}">
+              <span class="dash-presence-tag" style="${tone[item.status]}" title="${escapeHtml(item.label)}">
                 <i data-lucide="${icon[item.status]}"></i>
                 ${escapeHtml(item.label)}
               </span>
@@ -6579,7 +6873,7 @@ console.log('[WorkTrack] FormGuard loaded');
 
         <div class="work-progress-label">
 
-          <span>${escapeHtml(item.status)}</span>
+          <span>${escapeHtml(typeof wkStatusLabel === 'function' ? wkStatusLabel(item.status) : item.status)}</span>
 
           <strong>${item.progress}%</strong>
 
@@ -6682,7 +6976,7 @@ console.log('[WorkTrack] FormGuard loaded');
 
         : item.status === 'Pending'
 
-          ? 'Pending'
+          ? 'Belum Selesai'
 
           : item.status === 'Missed'
 
@@ -7132,7 +7426,35 @@ console.log('[WorkTrack] FormGuard loaded');
 
     refreshIcons();
 
-    byId('closeModalButton').focus();
+    wtFocusModal();
+
+  }
+
+
+  /*
+   * Fokus saat modal dibuka: isian pertama (desktop) atau judul
+   * modal (HP, agar keyboard tidak langsung muncul), bukan tombol tutup.
+   */
+  function wtFocusModal() {
+
+    const body = byId('modalBody');
+
+    const field = window.matchMedia && window.matchMedia('(pointer: fine)').matches && body
+      ? Array.from(body.querySelectorAll('input:not([type=hidden]):not([type=radio]):not([type=checkbox]):not([disabled]), textarea:not([disabled]), select:not([disabled])'))
+          .find(el => el.offsetParent !== null && !el.readOnly)
+      : null;
+
+    if (field) {
+      field.focus({ preventScroll: true });
+      return;
+    }
+
+    const title = byId('modalTitle');
+
+    if (title) {
+      title.setAttribute('tabindex', '-1');
+      title.focus({ preventScroll: true });
+    }
 
   }
 
@@ -8209,7 +8531,7 @@ function openUMModal(title, content) {
 
   refreshIcons();
 
-  byId('closeModalButton').focus();
+  wtFocusModal();
 
 }
 
@@ -9533,9 +9855,9 @@ function renderMDPage() {
 
           data-md="reload"
 
-          title="Refresh"
+          title="Muat ulang"
 
-          aria-label="Refresh">
+          aria-label="Muat ulang">
 
           <i data-lucide="refresh-cw"></i>
 
@@ -10009,7 +10331,7 @@ function mdOpenModal(title, content) {
 
   refreshIcons();
 
-  byId('closeModalButton').focus();
+  wtFocusModal();
 
 }
 
@@ -11539,7 +11861,17 @@ document.addEventListener('submit', async event => {
 <script>
 
 /* Badge SPPD; pekerjaan pribadi menampilkan status persetujuan atasan. */
+/* Pekerjaan dihitung SPPD: SPPD pribadi atau Tim dengan personil bercentang SPPD. */
+function wkIsSppd(work) {
+
+  return !!(work && (work.sppd || Number(work.sppdMembers || 0) > 0));
+
+}
+
+
 function wkSppdBadge(work) {
+
+  if (!work.sppd && Number(work.sppdMembers || 0) > 0) return `<span class="wt-badge wt-planned">SPPD · ${Number(work.sppdMembers)} personil</span>`;
 
   if (work.sppdApproval === 'Menunggu') return '<span class="wt-badge wt-planned" title="Menunggu persetujuan atasan">SPPD · Menunggu atasan</span>';
 
@@ -11597,6 +11929,23 @@ const wkState = {
 };
 
 
+/* Label tampilan status (nilai data tetap bahasa Inggris). */
+const WK_STATUS_LABEL = {
+  'Planned': 'Rencana',
+  'On Progress': 'Dikerjakan',
+  'On Hold': 'Ditunda',
+  'Completed': 'Selesai',
+  'Cancelled': 'Dibatalkan'
+};
+
+
+function wkStatusLabel(status) {
+
+  return WK_STATUS_LABEL[status] || status;
+
+}
+
+
 const WK_STATUSES = [
 
   'Planned',
@@ -11632,13 +11981,7 @@ async function renderWorkManagement(openForm = false) {
       false
     )}
 
-    <div class="wt-card empty-state">
-
-      <div class="spinner"></div>
-
-      <p>Memuat pekerjaan...</p>
-
-    </div>
+    ${wtSkeleton('list')}
 
   `;
 
@@ -11769,7 +12112,7 @@ function wkStatusBadge(status) {
 
     <span class="wt-badge ${wkStatusClass(status)}">
 
-      ${escapeHtml(status)}
+      ${escapeHtml(wkStatusLabel(status))}
 
     </span>
 
@@ -11841,7 +12184,9 @@ function renderWKPage() {
     ${sppdPage ? '<section class="wt-card" id="tmMySppd" style="margin-bottom:20px"></section>' : ''}
 
 
-    <section class="wt-card">
+    <section class="wt-card wt-collapsible wk-filter-card${wtFilterOpenClass('works')}">
+
+      ${wtFilterToggle('works', (() => { const n = Object.keys(wkState.filters).filter(k => wkState.filters[k] !== 'all').length; return n ? n + ' filter aktif' : 'Semua pekerjaan'; })())}
 
       <div class="wk-filter-panel">
 
@@ -11873,7 +12218,7 @@ function renderWKPage() {
 
             ${WK_STATUSES.map(status =>
 
-              wkOption(status,status,f.status)
+              wkOption(status,wkStatusLabel(status),f.status)
 
             ).join('')}
 
@@ -12052,7 +12397,7 @@ function renderWKPage() {
 
           <i data-lucide="filter-x"></i>
 
-          Reset Filter
+          Atur Ulang Filter
 
         </button>
 
@@ -12063,7 +12408,7 @@ function renderWKPage() {
 
           <i data-lucide="refresh-cw"></i>
 
-          Refresh
+          Muat Ulang
 
         </button>
 
@@ -12147,16 +12492,16 @@ function wkFilteredWorks() {
 
       state.currentPage === 'sppd' &&
 
-      !work.sppd
+      !wkIsSppd(work)
 
     ) return false;
 
 
     if (state.currentPage !== 'sppd') {
 
-      if (f.sppd === 'yes' && !work.sppd) return false;
+      if (f.sppd === 'yes' && !wkIsSppd(work)) return false;
 
-      if (f.sppd === 'no' && work.sppd) return false;
+      if (f.sppd === 'no' && wkIsSppd(work)) return false;
 
     }
 
@@ -12236,25 +12581,25 @@ function renderWKList() {
     ['Total Pekerjaan', works.length,
       'briefcase-business', '#0F766E'],
 
-    ['On Progress',
+    ['Dikerjakan',
 
       works.filter(w => w.status === 'On Progress').length,
 
       'clock','#D97706'],
 
-    ['Completed',
+    ['Selesai',
 
       works.filter(w => w.status === 'Completed').length,
 
       'circle-check','#16A34A'],
 
-    ['Planned',
+    ['Rencana',
 
       works.filter(w => w.status === 'Planned').length,
 
       'calendar-days','#2563EB'],
 
-    ['Pending (On Hold)',
+    ['Ditunda',
       works.filter(w => w.status === 'On Hold').length,
       'circle-pause','#EA580C','On Hold']
 
@@ -12359,7 +12704,7 @@ function renderWKCard(work) {
         </div>
 
 
-        ${work.sppd
+        ${wkIsSppd(work)
 
           ? wkSppdBadge(work)
 
@@ -12528,7 +12873,7 @@ function wkOpenModal(title, html) {
 
   refreshIcons();
 
-  byId('closeModalButton').focus();
+  wtFocusModal();
 
 }
 
@@ -13066,6 +13411,17 @@ function openWKForm(id = '') {
   `);
 
 
+  // Jenis Pekerjaan di paling atas form: pilihan ini menentukan isian di bawahnya.
+  const typeBlock = byId('tmTypeBlock');
+
+  const workForm = byId('wkWorkForm');
+
+  if (typeBlock && workForm) {
+    const firstField = Array.from(workForm.children).find(el => !(el.tagName === 'INPUT' && el.type === 'hidden'));
+    workForm.insertBefore(typeBlock, firstField || null);
+  }
+
+
   if (!existing) {
 
     wkUpdateTemplateOptions();
@@ -13518,7 +13874,7 @@ function renderWKDetail(detail) {
 
           ${wkStatusBadge(w.status)}
 
-          ${w.sppd
+          ${wkIsSppd(w)
 
             ? wkSppdBadge(w)
 
@@ -13640,11 +13996,7 @@ function renderWKDetail(detail) {
 
         <h3>Uraian Pekerjaan</h3>
 
-        <div class="wk-detail-description">
-
-          ${escapeHtml(w.description)}
-
-        </div>
+        <div class="wk-detail-description">${escapeHtml(String(w.description || '').trim())}</div>
 
       </div>
 
@@ -13821,7 +14173,7 @@ function wkConfirm(id, action) {
 
     start: 'Tanggal mulai aktual dicatat sebagai hari ini.',
 
-        hold: 'Pekerjaan berubah menjadi On Hold dan masuk daftar Pending. Task tidak dapat dikerjakan sampai dijadwalkan ulang.',
+        hold: 'Pekerjaan berubah menjadi Ditunda dan masuk daftar tertunda. Task tidak dapat dikerjakan sampai dijadwalkan ulang.',
 
     resume: 'Pilih tanggal jadwal ulang. Hari ini = langsung On Progress, tanggal berikutnya = Planned.',
 
@@ -16768,6 +17120,8 @@ function tmFormSection(existing) {
 
       ` : `
 
+        <div id="tmTypeBlock">
+
         <label class="wt-label">Jenis Pekerjaan</label>
 
         <div class="wk-choice-group tm-choice-2">
@@ -16804,6 +17158,8 @@ function tmFormSection(existing) {
               <span>Wellbeing Tim</span>
             </label>
           ` : ''}
+
+        </div>
 
         </div>
 
@@ -19380,7 +19736,7 @@ async function renderReminderManagement(openForm = false) {
 
     ${pageHeader(
 
-      'Routine Reminder',
+      'Reminder Rutin',
 
       'Kelola reminder harian, mingguan dan bulanan.',
 
@@ -19636,7 +19992,7 @@ function renderRMPage() {
 
     ${pageHeader(
 
-      'Routine Reminder',
+      'Reminder Rutin',
 
       'Kelola reminder harian, mingguan dan bulanan.',
 
@@ -19803,7 +20159,7 @@ function renderRMPage() {
 
           <i data-lucide="refresh-cw"></i>
 
-          Refresh
+          Muat Ulang
 
         </button>
 
@@ -20363,7 +20719,7 @@ function rmOpenModal(title, html) {
 
   refreshIcons();
 
-  byId('closeModalButton').focus();
+  wtFocusModal();
 
 }
 
@@ -24356,7 +24712,7 @@ function renderHistoryBody() {
         <div>
           <strong>${escapeHtml(w.name)}</strong>
           <small>${escapeHtml(w.category)}${w.type === 'Tim' ? ' · Tim' : ''}${w.unit ? ' · ' + escapeHtml(w.unit) : ''}${w.divisi ? ' · ' + escapeHtml(w.divisi) : ''}${w.owner ? ' · ' + escapeHtml(w.owner) : ''}</small>
-          <small>${escapeHtml(wkDisplayDate(w.start))} – ${escapeHtml(wkDisplayDate(w.finish))}${w.duration !== '' ? ' · ' + escapeHtml(w.duration) + ' hari' : ''} · Task ${escapeHtml(w.tasks)}${w.sppd ? ' · SPPD' : ''}</small>
+          <small>${escapeHtml(wkDisplayDate(w.start))} – ${escapeHtml(wkDisplayDate(w.finish))}${w.duration !== '' ? ' · ' + escapeHtml(w.duration) + ' hari' : ''} · Task ${escapeHtml(w.tasks)}${(w.sppd || w.sppdMembers > 0) ? ' · SPPD' : ''}</small>
         </div>
         ${wkStatusBadge(w.status)}
       </button>
