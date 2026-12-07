@@ -22862,7 +22862,8 @@ function orgAssignView() {
         <p class="text-secondary text-small" style="margin-top:0">
                     Langsung berlaku tanpa antre persetujuan. Riwayat jabatan sebelumnya tetap tersimpan.
           <b>Salah input jabatan?</b> Tetapkan jabatan yang benar dengan <b>tanggal mulai yang sama</b>: jabatan lama otomatis diganti
-          dan pekerjaan pada jabatan itu ikut pindah ke unit/divisi yang benar.
+                    dan pekerjaan pada jabatan itu ikut pindah ke unit/divisi yang benar.
+          <b>Ganti role saja?</b> Pilih pengguna: unit, divisi, nama jabatan dan role sekarang terisi otomatis, cukup ubah role lalu simpan.
                     Role berlaku di setiap level (Unit, Sub Unit, Sub-Sub Unit): <b>Manager</b> dan <b>Staff</b> tanpa divisi (Staff Manager),
           <b>Leader</b> (Leader Divisi, membuat Work Order tim), <b>Staff Khusus</b> (dengan divisi: membuat Work Order tim di divisinya tanpa dokumen WP;
           tanpa divisi = Staff Khusus Manager: membuat Pekerjaan Tim tingkat Manager)
@@ -23371,8 +23372,19 @@ document.addEventListener('change', event => {
     const person = ((orgState.data.assign || {}).people || []).find(p => p.id === target.value);
     const unitSelect = byId('orgAssignUnit');
     if (person && person.unitId && [...unitSelect.options].some(o => o.value === person.unitId)) {
-      unitSelect.value = person.unitId;
+            unitSelect.value = person.unitId;
       byId('orgAssignDivisi').innerHTML = orgDivisiOptions(person.unitId, person.divisiId);
+    }
+    // Jabatan & role sekarang ikut terisi: cukup ganti role tanpa menulis ulang jabatan.
+    const nameInput = byId('orgAssignName');
+    const roleSelect = byId('orgAssignRole');
+    if (person && person.position) {
+      if (nameInput) nameInput.value = person.position;
+      if (roleSelect && person.role && [...roleSelect.options].some(o => o.value === person.role)) {
+        roleSelect.value = person.role;
+      }
+    } else if (nameInput) {
+      nameInput.value = '';
     }
   }
 
