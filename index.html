@@ -1125,7 +1125,7 @@
 
   .dash-load-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
     gap: 12px;
     align-items: center;
     padding: 8px 12px;
@@ -1161,7 +1161,7 @@
   .dash-load-bar span { display: block; height: 100%; border-radius: 999px; }
 
   @media (max-width: 640px) {
-    .dash-load-row { grid-template-columns: 1fr 1fr; }
+    .dash-load-row { grid-template-columns: 1fr 1fr 1fr; }
     .dash-load-row .dash-presence-who { grid-column: 1 / -1; }
     .dash-load-head span:first-child { display: none; }
   }
@@ -6420,6 +6420,8 @@ console.log('[WorkTrack] FormGuard loaded');
 
     const maxAdmin = Math.max(1, ...people.map(p => p.adminWorks));
 
+    const maxDinas = Math.max(1, ...people.map(p => p.dinasDays || 0));
+
     const bar = (value, max, color) => `
       <span class="dash-load-bar"><span style="width:${Math.round(value / max * 100)}%;background:${color}"></span></span>`;
 
@@ -6429,18 +6431,19 @@ console.log('[WorkTrack] FormGuard loaded');
 
         <div class="section-header">
           <h3>Beban Kerja Pegawai</h3>
-          <small class="text-secondary">${people.length} pegawai · ${w.totals.physicalDays} hari fisik · ${w.totals.adminWorks} pekerjaan administrasi</small>
+          <small class="text-secondary">${people.length} pegawai · ${w.totals.physicalDays} hari fisik · ${w.totals.adminWorks} pekerjaan administrasi · ${w.totals.dinasDays || 0} hari dinas luar unit</small>
         </div>
 
         <p class="text-small text-secondary dash-load-note">
           <b>Fisik</b>: jumlah hari kerja di Work Order (Tim), dengan atau tanpa WP. Beberapa pekerjaan di hari yang sama dihitung 1 hari.
                     <b>Administrasi</b>: jumlah pekerjaan Program Divisi (Tim) dan Pekerjaan Tim (Manager). Pekerjaan pribadi dan Wellbeing Tim tidak dihitung.
+          <b>Dinas Luar Unit</b>: jumlah hari dinas ber-SPPD, dari pekerjaan pribadi ber-SPPD yang disetujui atasan dan Work Order tim dengan centang SPPD.
         </p>
 
         ${people.length ? `
           <div class="dash-load-list">
             <div class="dash-load-row dash-load-head">
-              <span>Pegawai</span><span>Fisik (hari)</span><span>Administrasi (pekerjaan)</span>
+              <span>Pegawai</span><span>Fisik (hari)</span><span>Administrasi (pekerjaan)</span><span>Dinas Luar Unit (hari)</span>
             </div>
             ${people.map(p => `
               <div class="dash-load-row" data-load-user="${escapeHtml(p.id)}">
@@ -6455,6 +6458,10 @@ console.log('[WorkTrack] FormGuard loaded');
                 <div class="dash-load-cell">
                   <b>${p.adminWorks}</b>${bar(p.adminWorks, maxAdmin, '#7C3AED')}
                   <small class="text-secondary">${p.adminWorks ? p.adminDone + ' selesai' : ''}</small>
+                </div>
+                <div class="dash-load-cell" title="${p.dinasWorks || 0} pekerjaan ber-SPPD">
+                  <b>${p.dinasDays || 0}</b>${bar(p.dinasDays || 0, maxDinas, '#EA580C')}
+                  <small class="text-secondary">${p.dinasWorks ? p.dinasWorks + ' SPPD' : ''}</small>
                 </div>
               </div>
             `).join('')}
@@ -6474,12 +6481,13 @@ console.log('[WorkTrack] FormGuard loaded');
     if (!p || !p.people || !p.people.length) return '';
 
     const tone = {
+      dinas: 'background:#FFEDD5;color:#C2410C',
       field: 'background:#E0F2FE;color:#0369A1',
       office: 'background:#DCFCE7;color:#15803D',
       off: 'background:#F1F5F9;color:#64748B'
     };
 
-    const icon = { field: 'map-pin', office: 'building-2', off: 'moon' };
+    const icon = { dinas: 'plane', field: 'map-pin', office: 'building-2', off: 'moon' };
 
     return `
 
@@ -6488,7 +6496,7 @@ console.log('[WorkTrack] FormGuard loaded');
         <div class="section-header">
           <h3>Posisi Pegawai Hari Ini${p.unit ? ' · ' + escapeHtml(p.unit) : ''}</h3>
           <small class="text-secondary">
-            ${p.counts.field} di lapangan · ${p.counts.office} di kantor${p.counts.off ? ' · ' + p.counts.off + ' libur' : ''}
+            ${p.counts.dinas ? p.counts.dinas + ' dinas luar unit · ' : ''}${p.counts.field} di lapangan · ${p.counts.office} di kantor${p.counts.off ? ' · ' + p.counts.off + ' libur' : ''}
           </small>
         </div>
 
@@ -11530,6 +11538,18 @@ document.addEventListener('submit', async event => {
   
 <script>
 
+/* Badge SPPD; pekerjaan pribadi menampilkan status persetujuan atasan. */
+function wkSppdBadge(work) {
+
+  if (work.sppdApproval === 'Menunggu') return '<span class="wt-badge wt-planned" title="Menunggu persetujuan atasan">SPPD · Menunggu atasan</span>';
+
+  if (work.sppdApproval === 'Ditolak') return '<span class="wt-badge" style="text-decoration:line-through" title="Ditolak atasan">SPPD ditolak</span>';
+
+  return '<span class="wt-badge wt-planned">SPPD</span>';
+
+}
+
+
 /* ==========================================
    WORKTRACK WORK MANAGEMENT UI
 ========================================== */
@@ -12341,7 +12361,7 @@ function renderWKCard(work) {
 
         ${work.sppd
 
-          ? '<span class="wt-badge wt-planned">SPPD</span>'
+          ? wkSppdBadge(work)
 
           : ''}
 
@@ -13500,7 +13520,7 @@ function renderWKDetail(detail) {
 
           ${w.sppd
 
-            ? '<span class="wt-badge wt-planned">SPPD</span>'
+            ? wkSppdBadge(w)
 
             : '<span class="wt-badge">Non-SPPD</span>'}
 
@@ -14866,6 +14886,8 @@ function renderTKCard(task, detail) {
             <div class="tk-note">
               ${escapeHtml(task.note || 'Ajukan SPPD untuk pekerjaan ini. Berlaku 3 bulan setelah pekerjaan selesai.')}
               ${task.system ? '<br><small>Task SPPD tidak dihitung dalam progress pekerjaan.</small>' : ''}
+              ${task.system && detail.work && detail.work.sppdApproval === 'Menunggu' ? '<br><small style="color:var(--on-hold)">Menunggu persetujuan atasan (Leader / Manager) sebelum dapat dicentang.</small>' : ''}
+              ${task.system && detail.work && detail.work.sppdApproval === 'Ditolak' ? '<br><small style="color:var(--danger, #DC2626)">SPPD ditolak atasan.</small>' : ''}
             </div>
           ` : ''}
 
@@ -23298,7 +23320,7 @@ function orgApprovalView() {
   const roles = orgState.data.roles;
 
   if (!a.total) {
-    return `<div class="wt-card">${emptyState('check-check', 'Tidak ada yang perlu disetujui', 'Pengajuan jabatan, personil lintas unit, dan kategori tim akan muncul di sini.')}</div>`;
+    return `<div class="wt-card">${emptyState('check-check', 'Tidak ada yang perlu disetujui', 'Pengajuan jabatan, personil lintas unit, kategori tim, dan dinas (SPPD) pekerjaan pribadi akan muncul di sini.')}</div>`;
   }
 
   return `
@@ -23350,6 +23372,22 @@ function orgApprovalView() {
               <div class="org-actions">
                 <button type="button" class="wt-btn wt-btn-primary" data-org="cat-approve" data-id="${escapeHtml(c.id)}">Setujui</button>
                                 <button type="button" class="wt-btn wt-btn-outline" data-org="cat-reject" data-id="${escapeHtml(c.id)}">Tolak</button>
+              </div>
+            </div>`).join('')}</div>
+        </section>` : ''}
+
+      ${(a.sppd || []).length ? `
+        <section class="wt-card">
+          <h3 style="margin-top:0">Dinas (SPPD) Pekerjaan Pribadi</h3>
+          <div class="org-list">${a.sppd.map(s => `
+            <div class="org-item">
+              <div>
+                <strong>${escapeHtml(s.owner)} — ${escapeHtml(s.workName)}</strong>
+                <small>${[s.location, s.date].filter(Boolean).map(escapeHtml).join(' · ')}</small>
+              </div>
+              <div class="org-actions">
+                <button type="button" class="wt-btn wt-btn-primary" data-org="sppd-approve" data-id="${escapeHtml(s.workId)}">Setujui</button>
+                <button type="button" class="wt-btn wt-btn-outline" data-org="sppd-reject" data-id="${escapeHtml(s.workId)}">Tolak</button>
               </div>
             </div>`).join('')}</div>
         </section>` : ''}
@@ -23626,6 +23664,11 @@ document.addEventListener('click', event => {
     case 'mem-approve':
     case 'mem-reject':
       orgRun('decideTeamMember', { workId: button.dataset.work, userId: button.dataset.user, approve: action === 'mem-approve' }, button);
+      break;
+
+    case 'sppd-approve':
+    case 'sppd-reject':
+      orgRun('decideSppdWork', { workId: id, approve: action === 'sppd-approve' }, button);
       break;
 
         case 'loc-approve':
