@@ -21235,8 +21235,37 @@ function acFillCompanies_(list, failed) {
   select.innerHTML = '<option value="">Pilih perusahaan</option>' +
     list.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('');
 
-  if (current && list.some(item => item.id === current)) select.value = current;
+    if (current && list.some(item => item.id === current)) select.value = current;
   else if (list.length === 1) select.value = list[0].id;
+
+  acFillUnits_();
+
+}
+
+/* Pilihan unit mengikuti perusahaan yang dipilih. */
+function acFillUnits_() {
+
+  const box = byId('authUnitBox');
+
+  const select = byId('authUnit');
+
+  const company = byId('authCompany');
+
+  if (!box || !select || !company) return;
+
+  const found = (AC_COMPANIES_ || []).find(item => item.id === company.value);
+
+  const units = found && Array.isArray(found.units) ? found.units : [];
+
+  box.hidden = !units.length;
+
+  const current = select.value;
+
+  select.innerHTML = '<option value="">Pilih unit</option>' +
+    units.map(item => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('');
+
+  if (current && units.some(item => item.id === current)) select.value = current;
+  else if (units.length === 1) select.value = units[0].id;
 
 }
 
@@ -21339,7 +21368,13 @@ function renderAuthForm(message, type, email) {
           <button type="button" class="auth-link" id="authCompanyRetry" data-auth="company-retry" hidden>
             Muat ulang daftar perusahaan
           </button>
-          <small class="text-secondary">Akses disetujui Administrator perusahaan yang dipilih.</small>
+                    <small class="text-secondary">Akses disetujui Administrator perusahaan yang dipilih.</small>
+        </div>
+
+        <div id="authUnitBox" hidden>
+          <label class="wt-label" for="authUnit">Unit</label>
+          <select class="wt-input" id="authUnit" name="unitId"></select>
+          <small class="text-secondary">Administrator unit ini juga dapat menyetujui pendaftaran Anda.</small>
         </div>
       `}
 
@@ -21706,11 +21741,22 @@ async function submitAuthForm(form) {
         return setAuthMessage('Pilih perusahaan Anda.');
       }
 
-      if (!list) {
+            if (!list) {
         return setAuthMessage('Daftar perusahaan gagal dimuat. Periksa koneksi lalu ketuk "Muat ulang daftar perusahaan".');
       }
 
     }
+
+    const chosen = (AC_COMPANIES_ || []).find(item => item.id === data.companyId);
+
+    const unitList = chosen && Array.isArray(chosen.units) ? chosen.units : [];
+
+    if (unitList.length === 1 && !data.unitId) data.unitId = unitList[0].id;
+
+    if (unitList.length && !data.unitId) {
+      return setAuthMessage('Pilih unit Anda.');
+    }
+
 
   }
 
@@ -21735,7 +21781,8 @@ async function submitAuthForm(form) {
       result = await callAuth('authRegister', {
         email: email,
                 name: String(data.name || '').trim(),
-        companyId: String(data.companyId || ''),
+                companyId: String(data.companyId || ''),
+        unitId: String(data.unitId || ''),
         pin: pin
       });
 
@@ -21894,7 +21941,7 @@ function drawAccessPage() {
 
       </section>
 
-      ${data.isAdmin ? drawAccessUsers(data) : ''}
+            ${data.isAdmin || data.isUnitAdmin ? drawAccessUsers(data) : ''}
 
     </div>
 
@@ -21927,10 +21974,14 @@ function drawAccessUsers(data) {
 
     let actions = '';
 
-    if (user.status === 'Pending') {
+        if (user.status === 'Pending') {
 
       actions += button('approve', user.id, 'Setujui', '');
       actions += button('reject', user.id, 'Tolak', 'ac-danger');
+
+    } else if (!data.isAdmin) {
+
+      // Admin Unit hanya memproses pendaftaran.
 
     } else if (user.status === 'Active') {
 
@@ -21990,7 +22041,9 @@ function drawAccessUsers(data) {
           ${user.adminLevel && user.adminLevel !== 'User'
                         ? `<span class="ac-pill admin">${escapeHtml({'Super Admin':'Super Admin','Admin':'Admin Perusahaan','Admin Unit':'Admin Unit'}[user.adminLevel] || user.adminLevel)}</span>` : ''}
 
-          ${user.adminUnit ? `<small>Admin untuk: ${escapeHtml(user.adminUnit)}</small>` : ''}
+                    ${user.adminUnit ? `<small>Admin untuk: ${escapeHtml(user.adminUnit)}</small>` : ''}
+
+          ${user.regUnit && user.status === 'Pending' ? `<small>Unit daftar: ${escapeHtml(user.regUnit)}</small>` : ''}
 
           ${data.isSuper && user.companyName
             ? `<small>${escapeHtml(user.companyName)}</small>` : ''}
@@ -22429,6 +22482,8 @@ document.addEventListener('click', event => {
 
 
 document.addEventListener('change', event => {
+
+    if (event.target.id === 'authCompany') acFillUnits_();
 
   if (event.target.id === 'acAdminCompany') {
     const select = byId('acAdminUnit');
