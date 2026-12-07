@@ -16581,11 +16581,11 @@ function tmFormSection(existing) {
                                         ${data.canCreateTeamWork ? `
           <label class="wk-choice">
             <input type="radio" name="workType" value="Tim">
-            <span>${data.workRole === 'STAFF_KHUSUS' ? 'Work Order (Tim tanpa WP)' : 'Work Order (Tim)'}</span>
+            <span>Work Order (Tim)</span>
           </label>
           ` : ''}
 
-                    ${data.canCreateTeamWork && (data.workRole === 'LEADER' || data.isSuper) ? `
+                    ${data.canCreateTeamWork && (data.workRole === 'LEADER' || data.workRole === 'STAFF_KHUSUS' || data.isSuper) ? `
           <label class="wk-choice">
             <input type="radio" name="workType" value="TimNoWp">
             <span>Work Order (Tim tanpa WP)</span>
@@ -16631,9 +16631,7 @@ function tmFormSection(existing) {
         </div>
 
         <div class="wk-notice" id="tmWpNotice" ${existing && existing.noSupervisor ? 'hidden' : ''}>
-                    ${data.workRole === 'STAFF_KHUSUS'
-            ? 'Sebagai Staff Khusus, Anda membuat Work Order tim untuk divisi Anda dan tidak memerlukan dokumen WP.'
-            : 'Work Order tim memakai kategori Pemeliharaan Rutin, Pemeliharaan Non Rutin, Emergency atau Survey, dan memerlukan dokumen WP (PDF). WP diunggah dari detail pekerjaan setelah disimpan.'}
+                                        ${'Work Order tim memakai kategori Pemeliharaan Rutin, Pemeliharaan Non Rutin, Emergency atau Survey, dan memerlukan dokumen WP (PDF). WP diunggah dari detail pekerjaan setelah disimpan.'}
         </div>
 
         <div>
@@ -22701,7 +22699,9 @@ function orgPositionView() {
 
   const me = d.me;
 
-  const roleLabel = (d.roles.find(r => r.value === me.role) || {}).label || 'Staff';
+    const roleKey = me.role === 'STAFF_KHUSUS' && !me.divisiId ? 'STAFF_KHUSUS_MGR' : me.role;
+
+  const roleLabel = (d.roles.find(r => r.value === roleKey) || {}).label || 'Staff';
 
   const companyId = me.companyId || (d.companies[0] || {}).id || '';
 
@@ -22865,8 +22865,8 @@ function orgAssignView() {
                     dan pekerjaan pada jabatan itu ikut pindah ke unit/divisi yang benar.
           <b>Ganti role saja?</b> Pilih pengguna: unit, divisi, nama jabatan dan role sekarang terisi otomatis, cukup ubah role lalu simpan.
                     Role berlaku di setiap level (Unit, Sub Unit, Sub-Sub Unit): <b>Manager</b> dan <b>Staff</b> tanpa divisi (Staff Manager),
-          <b>Leader</b> (Leader Divisi, membuat Work Order tim), <b>Staff Khusus</b> (dengan divisi: membuat Work Order tim di divisinya tanpa dokumen WP;
-          tanpa divisi = Staff Khusus Manager: membuat Pekerjaan Tim tingkat Manager)
+          <b>Leader</b> (Leader Divisi, membuat Work Order tim), <b>Staff Khusus Divisi</b> (wajib divisi; membuat pekerjaan tim seperti Leader Divisi),
+          <b>Staff Khusus Manager</b> (level unit tanpa divisi; membuat Pekerjaan Tim tingkat Manager)
           dan <b>Staff</b> dengan divisi (Staff Divisi). Pekerjaan tim terlihat di unitnya sendiri beserta sub unit di bawahnya.
         </p>
         <form class="org-form" id="orgAssignForm">
@@ -23363,8 +23363,14 @@ document.addEventListener('change', event => {
     byId('orgDivisi').innerHTML = orgDivisiOptions(target.value, '');
   }
 
-  if (target.id === 'orgAssignUnit') {
+    if (target.id === 'orgAssignUnit') {
     byId('orgAssignDivisi').innerHTML = orgDivisiOptions(target.value, '');
+  }
+
+  // Staff Khusus Manager berada di level unit: divisi dikosongkan.
+  if (target.id === 'orgAssignRole' && target.value === 'STAFF_KHUSUS_MGR') {
+    const divisi = byId('orgAssignDivisi');
+    if (divisi) divisi.value = '';
   }
 
   // Pilih pengguna: isi unit/divisi sesuai jabatannya sekarang bila bisa diatur.
@@ -23380,8 +23386,9 @@ document.addEventListener('change', event => {
     const roleSelect = byId('orgAssignRole');
     if (person && person.position) {
       if (nameInput) nameInput.value = person.position;
-      if (roleSelect && person.role && [...roleSelect.options].some(o => o.value === person.role)) {
-        roleSelect.value = person.role;
+            const roleKey = person.role === 'STAFF_KHUSUS' && !person.divisiId ? 'STAFF_KHUSUS_MGR' : person.role;
+      if (roleSelect && roleKey && [...roleSelect.options].some(o => o.value === roleKey)) {
+        roleSelect.value = roleKey;
       }
     } else if (nameInput) {
       nameInput.value = '';
@@ -23400,6 +23407,13 @@ document.addEventListener('submit', event => {
     const payload = Object.fromEntries(new FormData(event.target).entries());
 
     
+
+        if (payload.role === 'STAFF_KHUSUS' && !payload.divisiId) {
+      showToast('Staff Khusus Divisi wajib memiliki divisi. Pilih "Staff Khusus Manager" untuk tingkat Manager.', 'error');
+      return;
+    }
+
+    if (payload.role === 'STAFF_KHUSUS_MGR') payload.divisiId = '';
 
     orgRun('assignPosition', payload, event.target.querySelector('[type="submit"]'));
 
