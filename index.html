@@ -14061,9 +14061,18 @@ document.addEventListener('submit', async event => {
 
       } else if (tmFormIsTeam(form)) {
 
-        payload.workType = 'Tim';
+                payload.workType = 'Tim';
 
         payload.team = tmCollectTeam(form);
+
+        // Work Order (Tim) Padam: Pengawas Manuver wajib (setelah PK3).
+        const pmBox = form.querySelector('#tmPmFields');
+
+        if (pmBox && !pmBox.hidden && payload.team.outage === 'Padam' &&
+            !payload.team.members.some(item => item.role === 'PM')) {
+          throw new Error('Pengawas Manuver (PM) wajib diisi untuk pekerjaan Padam.');
+        }
+
 
       } else {
 
@@ -14297,6 +14306,13 @@ function renderTKPanel(detail) {
         </div>
       ` : ''}
 
+            ${canTask && !tmCanCheck(work) ? `
+        <div class="tk-info">
+          Anda pembuat Work Order ini tetapi tidak tercantum di daftar personil. Anda bisa mengedit pekerjaan,
+          upload WP dan menutupnya; checklist task, foto dan lampiran diisi oleh personil.
+        </div>
+      ` : ''}
+
       ${!canTask && !onHold ? `
         <div class="tk-info">
                     ${work.locked
@@ -14503,8 +14519,11 @@ function renderTKCard(task, detail) {
     work.status === 'On Hold' ||
     !tmAccess(work).task;
 
-  const planned = work.status === 'Planned' ||
+    const planned = work.status === 'Planned' ||
     tmTaskLocked(work);
+
+  // Pembuat WO yang bukan personil tidak mengisi checklist.
+  const noCheck = !tmCanCheck(work);
 
   const index = detail.tasks.findIndex(item =>
 
@@ -14559,7 +14578,7 @@ function renderTKCard(task, detail) {
 
             : 'Selesaikan task'}"
 
-          ${closed || planned ? 'disabled' : ''}>
+                    ${closed || planned || noCheck ? 'disabled' : ''}>
 
 
           <i data-lucide="${task.checked
@@ -14650,12 +14669,12 @@ function renderTKCard(task, detail) {
       </div>
 
 
-      ${!closed ? `
+            ${!closed ? `
 
         <div class="tk-tools">
 
 
-          <button type="button"
+          ${noCheck ? '' : `<button type="button"
 
             class="icon-button"
 
@@ -14673,9 +14692,9 @@ function renderTKCard(task, detail) {
 
             ${planned ? 'disabled' : ''}>
 
-            <i data-lucide="calendar-clock"></i>
+                        <i data-lucide="calendar-clock"></i>
 
-          </button>
+          </button>`}
 
 
           <button type="button"
@@ -16154,6 +16173,16 @@ function tmAccess(work) {
 }
 
 
+/* Mengisi checklist, foto & lampiran (pembuat WO yang bukan personil tidak bisa). */
+function tmCanCheck(work) {
+
+  const access = tmAccess(work);
+
+  return access.check !== undefined ? access.check === true : access.task === true;
+
+}
+
+
 function tmCanManageWp(work) {
 
   const access = tmAccess(work);
@@ -16457,11 +16486,12 @@ function tmMemberRow(role, member, removable) {
 
       </div>
 
+            ${role === 'PM' ? '' : `
       <label class="tm-sppd">
                 <input type="checkbox" data-tm-member-sppd
           ${member && member.sppd ? 'checked' : ''}>
         SPPD
-      </label>
+      </label>`}
 
       ${removable ? `
         <button type="button" class="icon-button wk-danger"
@@ -16601,8 +16631,14 @@ function tmFormSection(existing) {
         </div>
 
                 <div>
-          <span class="tm-role-label">Pengawas K3 (PK3)</span>
+                    <span class="tm-role-label">Pengawas K3 (PK3)</span>
                     ${tmMemberRow('PK3', first('PK3'), false)}
+        </div>
+
+        <div id="tmPmFields" ${existing && existing.outage === 'Padam' ? '' : 'hidden'}>
+          <span class="tm-role-label">Pengawas Manuver (PM)</span>
+          ${tmMemberRow('PM', first('PM'), false)}
+          <small class="text-secondary">Wajib untuk pekerjaan Padam. PM tidak memakai SPPD.</small>
         </div>
 
         </div>
@@ -16695,9 +16731,15 @@ function tmCollectTeam(form) {
 
     if (hoBox && hoBox.hidden && hoBox.contains(row)) return;
 
+        const pmBox = form.querySelector('#tmPmFields');
+
+    if (pmBox && pmBox.hidden && pmBox.contains(row)) return;
+
     const selected = row.querySelector('[data-tm-user]').value;
 
-    const sppd = row.querySelector('[data-tm-member-sppd]').checked === true;
+    const sppdBox = row.querySelector('[data-tm-member-sppd]');
+
+    const sppd = !!sppdBox && sppdBox.checked === true;
 
     if (selected === '__manual') {
 
@@ -16800,7 +16842,7 @@ function tmCardBadges(work) {
   if (!tmIsTeam(work)) return '';
 
   const roles = (work.myRoles || []).map(role =>
-    ({ PP: 'PP', PK3: 'PK3', PERSONIL: 'Personil', HO: 'HO' })[role] || role
+        ({ PP: 'PP', PK3: 'PK3', PM: 'PM', PERSONIL: 'Personil', HO: 'HO' })[role] || role
   );
 
   return `
@@ -17038,7 +17080,8 @@ function tmBaDefaultSigners(w) {
   return tmIsTeam(w)
     ? [
         { label: 'Pengawas Pekerjaan', name: first('PP') },
-        { label: 'Pengawas K3', name: first('PK3') },
+                { label: 'Pengawas K3', name: first('PK3') },
+        ...(first('PM') ? [{ label: 'Pengawas Manuver', name: first('PM') }] : []),
         { label: 'Mengetahui, ' + (w.position && w.position !== 'Jabatan belum diatur' ? w.position : 'Atasan'), name: w.ownerName || '' }
       ]
     : [
@@ -17268,7 +17311,7 @@ function tmDocsBox(w) {
 
   const used = docs.length + pending.length;
 
-  const canAdd = access.task && w.status !== 'Cancelled' && used < TM_MAX_DOCS;
+    const canAdd = tmCanCheck(w) && w.status !== 'Cancelled' && used < TM_MAX_DOCS;
 
   const me = (state.user || {}).id || (state.user || {}).User_ID || '';
 
@@ -17291,7 +17334,7 @@ function tmDocsBox(w) {
                   data-tm-act="doc-download" data-id="${escapeHtml(d.id)}">
                   <i data-lucide="download"></i> Unduh
                 </button>
-                ${access.task && w.status !== 'Cancelled' && (access.owner || d.userId === me) ? `
+                                ${tmCanCheck(w) && w.status !== 'Cancelled' && (access.owner || d.userId === me) ? `
                   <button type="button" class="wt-btn wt-btn-outline wk-danger"
                     data-tm-act="doc-delete" data-id="${escapeHtml(d.id)}">
                     <i data-lucide="trash-2"></i> Hapus
@@ -17427,7 +17470,7 @@ function tmTaskPhotos(task, detail) {
 
   const used = photos.length + pending.length;
 
-  const canAdd = tmAccess(work).task &&
+    const canAdd = tmCanCheck(work) &&
     work.status !== 'Cancelled' &&
     work.status !== 'On Hold' &&
     used < TM_MAX_PHOTOS;
@@ -17691,7 +17734,7 @@ async function tmOpenPhoto(id) {
 
   const work = wkState.detail.work;
 
-  const canDelete = tmAccess(work).task && work.status !== 'Cancelled';
+    const canDelete = tmCanCheck(work) && work.status !== 'Cancelled';
 
   tmCloseLightbox();
 
@@ -18458,6 +18501,16 @@ document.addEventListener('change', event => {
     name.hidden = target.value !== '__manual';
 
     if (!name.hidden) name.focus();
+
+    return;
+
+  }
+
+    if (target.name === 'tmOutage' && target.closest('#wkWorkForm')) {
+
+    const pm = byId('tmPmFields');
+
+    if (pm) pm.hidden = target.value !== 'Padam';
 
     return;
 
