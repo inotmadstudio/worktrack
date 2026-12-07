@@ -16868,6 +16868,20 @@ function tmFormSection(existing) {
 
         </div>
 
+        <div id="tmTransportFields" ${members.some(item => item.sppd) ? '' : 'hidden'}>
+          <label class="wt-label">Transportasi SPPD</label>
+          <div class="wk-choice-group tm-choice-2">
+            ${['Kendaraan Dinas', 'Kendaraan Umum'].map(item => `
+              <label class="wk-choice">
+                <input type="radio" name="tmTransport" value="${item}"
+                  ${(existing && existing.sppdTransport === 'Kendaraan Umum' ? 'Kendaraan Umum' : 'Kendaraan Dinas') === item ? 'checked' : ''}>
+                <span>${item}</span>
+              </label>
+            `).join('')}
+          </div>
+          <small class="text-secondary">Untuk personil bercentang SPPD; dipakai otomatis di Surat Tugas.</small>
+        </div>
+
                 <div id="tmHoFields" ${existing && existing.noHo ? 'hidden' : ''}>
 
           <label class="wt-label" for="tmHoCount">
@@ -16966,7 +16980,9 @@ function tmCollectTeam(form) {
   return {
     members: members,
         hoCount: (form.querySelector('#tmHoFields') || {}).hidden ? 0 : Number(byId('tmHoCount') ? byId('tmHoCount').value || 0 : 0),
-    outage: outage ? outage.value : ''
+    outage: outage ? outage.value : '',
+    transport: members.some(item => item.sppd)
+      ? ((form.querySelector('[name="tmTransport"]:checked') || {}).value || 'Kendaraan Dinas') : ''
   };
 
 }
@@ -18868,6 +18884,16 @@ document.addEventListener('keydown', event => {
 document.addEventListener('change', event => {
 
   const target = event.target;
+
+  if (target.matches('[data-tm-member-sppd]') && target.closest('#wkWorkForm')) {
+
+    const box = byId('tmTransportFields');
+
+    if (box) box.hidden = !target.closest('#wkWorkForm').querySelector('[data-tm-member-sppd]:checked');
+
+    return;
+
+  }
 
   if (target.matches('[data-tm-user]')) {
 
