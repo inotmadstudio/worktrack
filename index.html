@@ -17252,7 +17252,7 @@ function tmDetailSection(detail) {
 
     </div>
 
-        ${tmDocsBox(w)}
+                ${tmDocsBox(w)}
 
     ${baButton}
 
@@ -17269,6 +17269,140 @@ function tmDetailSection(detail) {
    Lampiran) dan penandatangan. Lampiran PDF
    digabung di browser setelah halaman BA.
 ========================================== */
+
+/* ==========================================
+   SURAT PERINTAH PERJALANAN DINAS (SPPD)
+   Untuk personil bercentang SPPD; aktif setelah pekerjaan selesai.
+========================================== */
+
+/* Tombol Generate Surat Tugas di Task SPPD personil; aktif setelah semua task selesai. */
+function tmSppdBox(w, done) {
+
+  return `
+    <div class="tm-sppd-letter" style="margin-top:10px;border-top:1px solid var(--border, #ddd);padding-top:10px">
+      <strong>Surat Tugas</strong>
+      <p class="text-small text-secondary" style="margin:2px 0 6px">
+        Berisi seluruh personil pekerjaan tim, ditandatangani Manager unit.
+        ${done ? '' : 'Tombol aktif setelah pekerjaan selesai (semua task 100%).'}
+      </p>
+      <div id="tmSppdForm"></div>
+      <div class="tm-actions" id="tmSppdStart">
+        <button type="button" class="wt-btn wt-btn-outline" data-tm-act="sppd-open"
+          data-id="${escapeHtml(w.id)}" ${done ? '' : 'disabled'}>
+          <i data-lucide="file-text"></i> Generate Surat Tugas
+        </button>
+      </div>
+    </div>
+  `;
+
+}
+
+
+function tmSppdFormHtml(workId, data) {
+
+  const d = data.defaults;
+
+  const field = (id, label, value, type, extra) => `
+    <div style="flex:1;min-width:160px">
+      <label class="wt-label" for="${id}">${label}</label>
+      <input class="wt-input" id="${id}" type="${type || 'text'}" value="${escapeHtml(value || '')}" ${extra || ''}>
+    </div>`;
+
+  return `
+    <form id="tmSppdFormEl" data-id="${escapeHtml(workId)}" style="margin-top:10px">
+      <label class="wt-label" for="tmSppdIssuer">1. Pejabat yang memberi perintah</label>
+      <select class="wt-input" id="tmSppdIssuer">
+        ${data.issuers.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === d.issuerId ? 'selected' : ''}>${escapeHtml(p.name)} · ${escapeHtml(p.jabatan)}${p.hasSignature ? '' : ' (belum ada tanda tangan)'}</option>`).join('')}
+      </select>
+      <h4 style="margin:12px 0 6px">2. Pegawai yang diperintah</h4>
+      <small class="text-secondary">Seluruh personil pekerjaan tim. Kolom SPPD di surat menandai personil bercentang SPPD.</small>
+      ${data.members.map(m => `
+        <label class="md-checkbox" style="display:block">
+          <input type="checkbox" data-sppd-member="${escapeHtml(m.key)}" checked>
+          ${escapeHtml(m.name)}${m.sppd ? ' <span class="badge" style="font-size:10px;padding:1px 6px;border-radius:8px;background:var(--primary-light, #e3f2fd)">SPPD</span>' : ''}${m.grade || m.nip ? ' · ' + escapeHtml([m.grade, m.nip].filter(Boolean).join(' / ')) : ' · <span style="color:var(--on-hold)">NIP/Grade belum diisi</span>'}${m.jabatan ? ' · ' + escapeHtml(m.jabatan) : ''}
+        </label>`).join('')}
+      <label class="wt-label" for="tmSppdPurpose" style="margin-top:10px">3. Maksud Perjalanan Dinas / Tujuan Kegiatan</label>
+      <textarea class="wt-input" id="tmSppdPurpose" rows="2" maxlength="500">${escapeHtml(d.purpose)}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <div style="flex:1;min-width:160px">
+          <span class="wt-label">4. Transportasi</span>
+          <label class="md-checkbox" style="display:block"><input type="radio" name="tmSppdTransport" value="Kendaraan Dinas" ${/umum/i.test(d.transport) ? '' : 'checked'}> Kendaraan Dinas</label>
+          <label class="md-checkbox" style="display:block"><input type="radio" name="tmSppdTransport" value="Kendaraan Umum" ${/umum/i.test(d.transport) ? 'checked' : ''}> Kendaraan Umum</label>
+        </div>
+        ${field('tmSppdFrom', '5a. Tempat berangkat', d.from, 'text', 'maxlength="120"')}
+        ${field('tmSppdTo', '5b. Tempat tujuan', d.to, 'text', 'maxlength="160"')}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${field('tmSppdStartDate', '6b. Tanggal berangkat', d.start, 'date')}
+        ${field('tmSppdEndDate', '6c. Tanggal harus kembali', d.end, 'date')}
+      </div>
+      <label class="wt-label" for="tmSppdUrgency">7. Urgensi / Justifikasi dilaksanakan luring</label>
+      <textarea class="wt-input" id="tmSppdUrgency" rows="2" maxlength="500" placeholder="mis. Pekerjaan pemeliharaan harus dilakukan langsung di lokasi"></textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${field('tmSppdPlace', 'Dikeluarkan di', d.place, 'text', 'maxlength="80"')}
+        ${field('tmSppdDate', 'Pada tanggal', d.date, 'date')}
+      </div>
+      <label class="md-checkbox" style="display:block;margin-top:8px">
+        <input type="checkbox" id="tmSppdSign" checked> Sertakan tanda tangan pejabat dari profil
+      </label>
+      <div class="tm-actions">
+        <button type="button" class="wt-btn wt-btn-primary" data-tm-act="sppd" data-id="${escapeHtml(workId)}">
+          <i data-lucide="file-down"></i> Buat PDF Surat Tugas
+        </button>
+      </div>
+    </form>
+  `;
+
+}
+
+
+async function tmOpenSppd(workId) {
+
+  const data = await callServer('getSuratTugasData', workId);
+
+  const box = byId('tmSppdForm');
+
+  if (box) box.innerHTML = tmSppdFormHtml(workId, data);
+
+  const start = byId('tmSppdStart');
+
+  if (start) start.hidden = true;
+
+  refreshIcons();
+
+}
+
+
+async function tmGenerateSppd(workId) {
+
+  const value = id => (byId(id) || {}).value || '';
+
+  const form = byId('tmSppdFormEl');
+
+  const options = {
+    issuerId: value('tmSppdIssuer'),
+    memberKeys: form ? Array.from(form.querySelectorAll('[data-sppd-member]'))
+      .filter(input => input.checked).map(input => input.dataset.sppdMember) : undefined,
+    purpose: value('tmSppdPurpose'),
+    transport: (document.querySelector('input[name="tmSppdTransport"]:checked') || {}).value || 'Kendaraan Dinas',
+    from: value('tmSppdFrom'),
+    to: value('tmSppdTo'),
+    start: value('tmSppdStartDate'),
+    end: value('tmSppdEndDate'),
+    urgency: value('tmSppdUrgency'),
+    place: value('tmSppdPlace'),
+    date: value('tmSppdDate'),
+    signature: !byId('tmSppdSign') || byId('tmSppdSign').checked
+  };
+
+  const result = await callServer('getSuratTugas', workId, options);
+
+  tmDownload(result.base64, result.name, 'application/pdf');
+
+  showToast('Surat Tugas diunduh.');
+
+}
+
 
 function tmBaDefaultSigners(w) {
 
@@ -17339,8 +17473,15 @@ function tmBaForm(detail) {
 
     <form id="tmBaForm" data-id="${escapeHtml(w.id)}" style="margin-top:10px">
 
-      <label class="wt-label" for="tmBaNumber">Nomor Berita Acara (opsional)</label>
+            <label class="wt-label" for="tmBaNumber">Nomor Berita Acara (opsional)</label>
       <input class="wt-input" id="tmBaNumber" maxlength="80" placeholder="mis. 001/BA/ULTG/XII/2026">
+
+      <label class="wt-label" for="tmBaPelaksana" style="margin-top:8px">Pelaksana</label>
+      <input class="wt-input" id="tmBaPelaksana" maxlength="120"
+        value="${escapeHtml([w.divisiName, w.unitName || w.unit].filter(Boolean).join(' '))}" placeholder="mis. HarGI ULTG Purwokerto">
+
+      <label class="wt-label" for="tmBaGi" style="margin-top:8px">Gardu Induk (opsional)</label>
+      <input class="wt-input" id="tmBaGi" maxlength="120" placeholder="mis. GI 150 kV Rawalo">
 
       <h4 style="margin:14px 0 6px">Dokumentasi foto (${photos.length})</h4>
       ${photos.length ? `
@@ -17367,7 +17508,7 @@ function tmBaForm(detail) {
             <h4 style="margin:14px 0 6px">Penandatangan</h4>
       <label class="md-checkbox" style="display:block;margin-bottom:6px">
         <input type="checkbox" id="tmBaSignature" checked>
-        Sertakan tanda tangan &amp; NIP dari profil (bila nama penandatangan sama dengan nama pengguna)
+                Sertakan tanda tangan dari profil (bila nama penandatangan sama dengan nama pengguna)
       </label>
       <datalist id="tmBaNames">${names.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
       <div id="tmBaSigners">${tmBaDefaultSigners(w).map(tmBaSignerRow).join('')}</div>
@@ -17447,7 +17588,11 @@ async function tmGenerateBa(workId) {
 
   if (form) {
 
-    options.number = byId('tmBaNumber').value;
+        options.number = byId('tmBaNumber').value;
+
+    options.pelaksana = (byId('tmBaPelaksana') || {}).value || '';
+
+    options.gi = (byId('tmBaGi') || {}).value || '';
 
     options.photoIds = Array.from(form.querySelectorAll('[data-ba-photo]'))
       .filter(input => input.checked).map(input => input.dataset.baPhoto);
@@ -18643,6 +18788,22 @@ document.addEventListener('click', event => {
 
   }
 
+    if (action === 'sppd-open') {
+
+    tmRunButton(button, 'Memuat...', () => tmOpenSppd(button.dataset.id));
+
+    return;
+
+  }
+
+  if (action === 'sppd') {
+
+    tmRunButton(button, 'Membuat PDF...', () => tmGenerateSppd(button.dataset.id));
+
+    return;
+
+  }
+
   if (action === 'ba-signer-add') {
 
     const box = byId('tmBaSigners');
@@ -18858,6 +19019,7 @@ function tmSppdTaskCard(detail) {
             selesai, dan tidak memengaruhi progress maupun Berita Acara.
           </div>
           ${tmSppdRow(w.mySppd, false)}
+          ${tmSppdBox(w, (detail.tasks || []).some(item => !item.system) && (detail.tasks || []).filter(item => !item.system).every(item => item.checked))}
         </div>
       </div>
     `;
