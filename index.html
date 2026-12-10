@@ -13977,8 +13977,9 @@ function wkLocUnitOptions(items, selected) {
 }
 
 
-/* Filter bertingkat: setelah Unit dipilih muncul Sub Unit, lalu Sub-Sub Unit. */
-const WK_LOC_LEVELS = ['Sub Unit', 'Sub-Sub Unit'];
+/* Filter bertingkat: setelah Unit dipilih muncul Sub Unit
+   (lokasi Sub-Sub Unit ikut tampil di Sub Unit induknya). */
+const WK_LOC_LEVELS = ['Sub Unit'];
 
 
 function wkLocRenderSubs(form) {
