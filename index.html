@@ -2928,6 +2928,17 @@
     margin-bottom: 8px;
   }
 
+  .wk-loc-sub {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .wk-loc-sub[hidden] {
+    display: none;
+  }
+
   .wk-loc-new {
     margin-top: 8px;
   }
@@ -13448,6 +13459,8 @@ function openWKForm(id = '') {
 
           </div>
 
+          <div class="wk-loc-sub" hidden></div>
+
           <select class="wt-select"
 
             name="locationId">
@@ -13753,6 +13766,10 @@ function openWKForm(id = '') {
 
   wkUpdateDateField(existing);
 
+  if (!existing && byId('wkWorkForm')) {
+    byId('wkWorkForm').dataset.locPreset = wkLocMyChain(locations).join(',');
+  }
+
   tmFilterCategories(byId('wkWorkForm'));
 
   wkRenderLocOptions(byId('wkWorkForm'));
@@ -13875,19 +13892,35 @@ function wkLocMyRoot(items) {
 }
 
 
-function wkLocDefaultUnit(items, currentId) {
-
-  if (currentId) return '';
+/* Rantai unit pengguna (id induk teratas sampai unitnya) bila ada lokasi di dalamnya. */
+function wkLocMyChain(items) {
 
   const mine = String((wkState.data && wkState.data.myUnitId) || '');
 
-  return mine && items.some(item => wkLocInUnit(item, mine)) ? mine : '';
+  if (!mine) return [];
+
+  for (const item of items || []) {
+    const chain = wkLocChain(item);
+    const index = chain.findIndex(node => String(node.id) === mine);
+    if (index > -1) return chain.slice(0, index + 1).map(node => String(node.id));
+  }
+
+  return [];
 
 }
 
 
-/* Pilihan filter bertingkat: Unit, lalu Sub Unit & Sub-Sub Unit menjorok di bawahnya. */
-function wkLocUnitOptions(items, selected) {
+function wkLocDefaultUnit(items, currentId) {
+
+  if (currentId) return '';
+
+  return wkLocMyChain(items)[0] || '';
+
+}
+
+
+/* Pohon unit dari rantai lokasi: id -> {id, parent, name}. */
+function wkLocUnitTree(items) {
 
   const nodes = new Map();
 
@@ -13901,30 +13934,109 @@ function wkLocUnitOptions(items, selected) {
     });
   });
 
-  const children = parent => Array.from(nodes.values())
+  return nodes;
+
+}
+
+
+function wkLocChildren(nodes, parent) {
+
+  return Array.from(nodes.values())
     .filter(node => node.parent === parent)
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'id'));
 
+}
+
+
+function wkLocCountLabel(items, node) {
+
+  return (node.name || 'Unit lain') + ' (' + items.filter(item => wkLocInUnit(item, node.id)).length + ')';
+
+}
+
+
+/* Filter pertama: Unit (induk teratas), "Tanpa unit" dan "Pribadi". */
+function wkLocUnitOptions(items, selected) {
+
+  const nodes = wkLocUnitTree(items);
+
   const mineRoot = wkLocMyRoot(items);
 
-  const roots = children('').sort((a, b) => (b.id === mineRoot) - (a.id === mineRoot));
+  const roots = wkLocChildren(nodes, '').sort((a, b) => (b.id === mineRoot) - (a.id === mineRoot));
 
   let html = wkOption('', 'Semua unit', selected);
 
-  const walk = (node, depth) => {
-    const count = items.filter(item => wkLocInUnit(item, node.id)).length;
-    html += wkOption(node.id, '   '.repeat(depth) + (depth ? '› ' : '') +
-      (node.name || 'Unit lain') + ' (' + count + ')', selected);
-    children(node.id).forEach(child => walk(child, depth + 1));
-  };
-
-  roots.forEach(node => walk(node, 0));
+  roots.forEach(node => { html += wkOption(node.id, wkLocCountLabel(items, node), selected); });
 
   if (items.some(item => wkLocInUnit(item, WK_LOC_NONE))) html += wkOption(WK_LOC_NONE, 'Tanpa unit', selected);
 
   html += wkOption('PRIBADI', 'Pribadi', selected);
 
   return html;
+
+}
+
+
+/* Filter bertingkat: setelah Unit dipilih muncul Sub Unit, lalu Sub-Sub Unit. */
+const WK_LOC_LEVELS = ['Sub Unit', 'Sub-Sub Unit'];
+
+
+function wkLocRenderSubs(form) {
+
+  const box = form.querySelector('.wk-loc-sub');
+
+  const root = form.querySelector('[name="wkLocUnit"]');
+
+  if (!box || !root) return;
+
+  const items = wkState.formLocations || [];
+
+  const nodes = wkLocUnitTree(items);
+
+  // Pilihan awal: mengikuti unit pengguna (sekali saat form dibuka).
+  const preset = form.dataset.locPreset ? form.dataset.locPreset.split(',') : null;
+
+  delete form.dataset.locPreset;
+
+  const previous = WK_LOC_LEVELS.map((label, index) => {
+    const input = box.querySelector('[name="wkLocUnit' + (index + 1) + '"]');
+    return preset ? (preset[index + 1] || '') : (input ? input.value : '');
+  });
+
+  let parent = root.value;
+
+  let html = '';
+
+  WK_LOC_LEVELS.forEach((label, index) => {
+    const children = parent && nodes.has(parent) ? wkLocChildren(nodes, parent) : [];
+    if (!children.length) { parent = ''; return; }
+    const value = children.some(node => node.id === previous[index]) ? previous[index] : '';
+    html += `
+      <select class="wt-select" name="wkLocUnit${index + 1}" aria-label="Filter ${label}">
+        ${wkOption('', 'Semua ' + label.toLowerCase(), value)}
+        ${children.map(node => wkOption(node.id, wkLocCountLabel(items, node), value)).join('')}
+      </select>`;
+    parent = value;
+  });
+
+  box.innerHTML = html;
+
+  box.hidden = !html;
+
+}
+
+
+/* Unit terpilih paling dalam (Sub-Sub Unit > Sub Unit > Unit). */
+function wkLocSelectedUnit(form) {
+
+  const names = ['wkLocUnit2', 'wkLocUnit1', 'wkLocUnit'];
+
+  for (const name of names) {
+    const input = form.querySelector('[name="' + name + '"]');
+    if (input && input.value) return input.value;
+  }
+
+  return '';
 
 }
 
@@ -13948,7 +14060,9 @@ function wkRenderLocOptions(form) {
     if (team && unitSel.value === 'PRIBADI') unitSel.value = '';
   }
 
-  const unit = unitSel ? unitSel.value : '';
+  wkLocRenderSubs(form);
+
+  const unit = wkLocSelectedUnit(form);
 
   const search = form.querySelector('[name="wkLocSearch"]');
 
@@ -14030,7 +14144,7 @@ document.addEventListener('change', event => {
 
   if (!form) return;
 
-  if (target.name === 'wkLocUnit') wkRenderLocOptions(form);
+  if (/^wkLocUnit\d?$/.test(target.name)) wkRenderLocOptions(form);
 
   if (target.name === 'locationId') wkToggleNewLocation(form);
 
@@ -15215,6 +15329,10 @@ document.addEventListener('submit', async event => {
       delete payload.tmOutage;
 
       delete payload.wkLocUnit;
+
+      delete payload.wkLocUnit1;
+
+      delete payload.wkLocUnit2;
 
       delete payload.wkLocSearch;
 
