@@ -3075,6 +3075,21 @@
     height: 38px;
   }
 
+  .wk-task-tools {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .wk-task-tools .icon-button {
+    height: 30px;
+  }
+
+  .wk-task-tools .icon-button:disabled {
+    opacity: .35;
+  }
+
   .wk-task-index {
     width: 19px;
     flex-shrink: 0;
@@ -14426,6 +14441,44 @@ function renderWKTaskEditor() {
         </div>
 
 
+        <div class="wk-task-tools">
+
+        <button type="button"
+
+          class="icon-button"
+
+          data-wk="task-up"
+
+          data-index="${index}"
+
+          title="Pindah ke atas"
+
+          aria-label="Pindah ke atas"
+
+          ${index === 0 ? 'disabled' : ''}>
+
+          <i data-lucide="arrow-up"></i>
+
+        </button>
+
+        <button type="button"
+
+          class="icon-button"
+
+          data-wk="task-down"
+
+          data-index="${index}"
+
+          title="Pindah ke bawah"
+
+          aria-label="Pindah ke bawah"
+
+          ${index === wkState.taskDraft.length - 1 ? 'disabled' : ''}>
+
+          <i data-lucide="arrow-down"></i>
+
+        </button>
+
         <button type="button"
 
           class="icon-button wk-danger"
@@ -14439,6 +14492,8 @@ function renderWKTaskEditor() {
           <i data-lucide="trash-2"></i>
 
         </button>
+
+        </div>
 
       </div>
 
@@ -15063,6 +15118,32 @@ document.addEventListener('click', event => {
       )?.focus();
 
       break;
+
+
+    case 'task-up':
+
+    case 'task-down': {
+
+      // Urutkan task yang sudah diisi (nilai input terbaru ikut dipindah).
+      const from = Number(button.dataset.index);
+
+      const to = from + (action === 'task-up' ? -1 : 1);
+
+      const notes = wkState.taskNotes = wkState.taskNotes || [];
+
+      if (to < 0 || to >= wkState.taskDraft.length) return;
+
+      [wkState.taskDraft[from], wkState.taskDraft[to]] = [wkState.taskDraft[to], wkState.taskDraft[from]];
+
+      [notes[from], notes[to]] = [notes[to] || '', notes[from] || ''];
+
+      renderWKTaskEditor();
+
+      byId('wkTaskEditor').querySelector('[data-wk="' + action + '"][data-index="' + to + '"]')?.focus();
+
+      break;
+
+    }
 
 
     case 'task-remove':
@@ -20247,17 +20328,22 @@ document.addEventListener('change', async event => {
 
 function tmWaBox(work) {
 
-  if (work.type !== 'Tim' || ['Cancelled', 'Completed'].indexOf(work.status) > -1) return '';
+  if (work.type !== 'Tim' || work.status === 'Cancelled') return '';
+
+  const id = escapeHtml(work.id);
 
   return `
     <div class="tm-box">
       <h3>Kirim ke WhatsApp</h3>
-      <small class="text-secondary">Opsional. Isi nomor WA tujuan, lalu kirim ringkasan Work Order.</small>
-      <div class="tm-actions">
-        <input class="wt-input" type="tel" inputmode="tel" maxlength="20"
-          placeholder="08xxxxxxxxxx" data-tm-wa-number="${escapeHtml(work.id)}" style="flex:1;min-width:160px">
-        <button type="button" class="wt-btn wt-btn-outline" data-tm-act="wa-send" data-id="${escapeHtml(work.id)}">
-          <i data-lucide="send"></i> Kirim
+      <small class="text-secondary">Nomor WA opsional. Kosongkan untuk memilih kontak atau grup di WhatsApp. Teks pesan juga otomatis tersalin.</small>
+      <input class="wt-input" type="tel" inputmode="tel" maxlength="20"
+        placeholder="08xxxxxxxxxx (opsional)" data-tm-wa-number="${id}" style="margin-top:8px">
+      <div class="tm-actions" style="margin-top:8px">
+        <button type="button" class="wt-btn wt-btn-outline" data-tm-act="wa-send" data-wa-format="plan" data-id="${id}">
+          <i data-lucide="calendar-check"></i> Rencana Kerja
+        </button>
+        <button type="button" class="wt-btn wt-btn-outline" data-tm-act="wa-send" data-wa-format="progress" data-id="${id}">
+          <i data-lucide="list-checks"></i> Progress Pekerjaan
         </button>
       </div>
     </div>
@@ -20279,34 +20365,149 @@ function tmWaNumber(value) {
 }
 
 
-function tmWaText(detail) {
+const TM_WA_DAYS = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', "Jum'at", 'Sabtu'];
+
+const TM_WA_MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli',
+  'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+
+/* Tanggal lengkap, mis. "Selasa, 08 Desember 2026". */
+function tmWaDate(value) {
+
+  let date = value instanceof Date ? value : null;
+
+  const match = !date && /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
+
+  if (match) date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+
+  if (!date || isNaN(date.getTime())) return String(value || '');
+
+  return TM_WA_DAYS[date.getDay()] + ', ' + String(date.getDate()).padStart(2, '0') + ' ' +
+    TM_WA_MONTHS[date.getMonth()] + ' ' + date.getFullYear();
+
+}
+
+
+/* Satu baris: spasi & baris baru dirapikan. */
+function tmWaLine(value) {
+
+  return String(value || '').replace(/\s+/g, ' ').trim();
+
+}
+
+
+/* Format 1: Rencana Kerja. */
+function tmWaPlanText(detail) {
 
   const w = detail.work;
 
-  const date = w.plannedDate || w.startDate || '';
-
   const team = (w.team || []).filter(m => m.approval !== 'Ditolak');
 
+  const upper = value => tmWaLine(value).toUpperCase();
+
+  const byRole = role => team.filter(m => m.role === role).map(m => upper(m.name)).join(', ');
+
   const lines = [
-    '*Work Order: ' + w.name + '*',
-    w.category ? 'Kategori: ' + w.category : '',
-    w.outage ? 'Kondisi: ' + w.outage : '',
-    date ? 'Tanggal: ' + wkDisplayDate(date) : '',
-    w.location ? 'Lokasi: ' + w.location : '',
-    'Status: ' + w.status,
-    w.description ? 'Uraian: ' + w.description : '',
-    team.length ? '' : '',
-    team.length ? 'Personil:' : '',
-    ...team.map(m => '- ' + m.name + ' (' + m.roleLabel + ')'),
-    w.hoCount ? 'Helper (HO): ' + w.hoCount + ' orang' : '',
-    (detail.tasks || []).length ? '' : '',
-    (detail.tasks || []).length ? 'Task:' : '',
-    ...(detail.tasks || []).filter(t => !t.system).map((t, i) => (i + 1) + '. ' + t.name),
-    '',
-    '_Dikirim dari ' + ((typeof BRAND_NAME !== 'undefined' && BRAND_NAME) || 'WorkTrack') + '_'
+    '*Rencana Kerja*',
+    '⏱️' + tmWaDate(w.plannedDate || w.startDate || ''),
+    '📍' + upper(w.location),
+    '🗒️*' + upper(w.name) + '*'
   ];
 
-  return lines.filter((line, i, all) => line !== '' || (all[i - 1] !== '' && i > 0)).join('\n').trim();
+  [['PP', '🪖'], ['PK3', '⛑️'], ['PM', '🟡']].forEach(([role, icon]) => {
+    const names = byRole(role);
+    if (names) lines.push(icon + ': ' + names);
+  });
+
+  const personil = team.filter(m => m.role === 'PERSONIL');
+
+  if (personil.length) {
+
+    lines.push('👷‍♂️ Personil :');
+
+    // Personil dikelompokkan per unit (urutan unit sesuai kemunculan pertama).
+    const groups = new Map();
+
+    personil.forEach(m => {
+      const unit = upper(m.unit || w.unitName || 'Lainnya');
+      if (!groups.has(unit)) groups.set(unit, []);
+      groups.get(unit).push(upper(m.name));
+    });
+
+    groups.forEach((names, unit) => {
+      lines.push(unit);
+      names.forEach((name, i) => lines.push((i + 1) + '. ' + name));
+    });
+
+  }
+
+  if (!w.noHo) lines.push('HO : ' + Number(w.hoCount || 0));
+
+  lines.push(
+    '',
+    'Semoga pekerjaan berjalan dengan selamat, aman, sehat dan ',
+    'Lancar Serta peralatan semakin Handal.',
+    'Aamiin...'
+  );
+
+  return lines.join('\n');
+
+}
+
+
+/* Format 2: Progress / checklist pekerjaan (tanggal & jam saat dibuat). */
+function tmWaProgressText(detail) {
+
+  const w = detail.work;
+
+  const now = new Date();
+
+  const tasks = (detail.tasks || []).filter(t => !t.system);
+
+  const lines = [
+    '*Checklist pekerjaan:*',
+    '*' + tmWaLine(w.name) + '*',
+    tmWaDate(now),
+    'Jam ' + String(now.getHours()).padStart(2, '0') + '.' + String(now.getMinutes()).padStart(2, '0'),
+    'Task:'
+  ];
+
+  if (!tasks.length) lines.push('(belum ada task)');
+
+  tasks.forEach((t, i) => {
+    const note = tmWaLine(t.note);
+    lines.push((i + 1) + '. ' + tmWaLine(t.name) + ' ' + (t.checked ? '✅' : '❌') +
+      (note ? ' (' + note + ')' : ''));
+  });
+
+  lines.push(
+    '',
+    'KET:',
+    '✅ sudah di laksanakan',
+    '❌ belum dikerjakan'
+  );
+
+  return lines.join('\n');
+
+}
+
+
+function tmWaText(detail, format) {
+
+  return format === 'progress' ? tmWaProgressText(detail) : tmWaPlanText(detail);
+
+}
+
+
+function tmWaCopy(text) {
+
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(() => true, () => false);
+    }
+  } catch (error) {}
+
+  return Promise.resolve(false);
 
 }
 
@@ -20322,10 +20523,12 @@ document.addEventListener('click', event => {
   const input = Array.from(document.querySelectorAll('[data-tm-wa-number]'))
     .find(el => el.dataset.tmWaNumber === id);
 
-  const number = tmWaNumber(input ? input.value : '');
+  const raw = input ? input.value.trim() : '';
 
-  if (!number) {
-    showToast('Isi nomor WhatsApp yang valid, mis. 0812xxxxxxx.', 'error');
+  const number = tmWaNumber(raw);
+
+  if (raw && !number) {
+    showToast('Nomor WhatsApp tidak valid, mis. 0812xxxxxxx. Kosongkan untuk memilih kontak/grup.', 'error');
     if (input) input.focus();
     return;
   }
@@ -20334,7 +20537,14 @@ document.addEventListener('click', event => {
 
   if (!detail || detail.work.id !== id) return;
 
-  window.open('https://wa.me/' + number + '?text=' + encodeURIComponent(tmWaText(detail)), '_blank', 'noopener');
+  const text = tmWaText(detail, button.dataset.waFormat);
+
+  // Buka WhatsApp dulu (masih dalam klik pengguna agar tidak diblokir browser).
+  window.open('https://wa.me/' + number + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+
+  tmWaCopy(text).then(ok => {
+    if (ok) showToast('Pesan dibuka di WhatsApp dan sudah disalin.');
+  });
 
 });
 </script>
