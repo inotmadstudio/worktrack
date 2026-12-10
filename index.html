@@ -2917,6 +2917,25 @@
     gap: 12px;
   }
 
+  .wk-loc-field {
+    grid-column: 1 / -1;
+  }
+
+  .wk-loc-filter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .wk-loc-new {
+    margin-top: 8px;
+  }
+
+  .wk-loc-new .text-small {
+    margin-top: 4px;
+  }
+
   .wk-form-section {
     padding: 14px;
     border: 1px solid var(--border);
@@ -10944,6 +10963,8 @@ ${escapeHtml(item.note)}</textarea>
 
       </label>
 
+      ${mdLocUnitField(item, !id)}
+
       ${!id ? `
 
         <div>
@@ -10983,6 +11004,38 @@ ${escapeHtml(item.note)}</textarea>
     </form>
 
   `);
+
+}
+
+
+/* Unit pemilik Lokasi Tim. Lokasi Pribadi memakai unit "Pribadi". */
+function mdLocUnitField(item, isNew) {
+
+  if (item.autoUnit) return '';
+
+  if (!isNew && !item.team) return '';
+
+  if (isNew && !mdState.data.canTeamLocation) return '';
+
+  const units = mdState.data.locUnits || [];
+
+  const selected = isNew ? String(mdState.data.myUnitId || '') : String(item.unitId || '');
+
+  const known = !selected || units.some(unit => unit.id === selected);
+
+  return `
+    <div id="mdLocUnitBox" ${isNew ? 'hidden' : ''}>
+      <label class="wt-label" for="mdLocationUnit">Unit Pemilik Lokasi</label>
+      <select class="wt-select" id="mdLocationUnit" name="unitId" ${isNew ? 'disabled' : ''}>
+        <option value="" ${selected ? '' : 'selected'}>${isNew ? 'Pilih unit' : 'Tanpa unit'}</option>
+        ${known ? '' : `<option value="${escapeHtml(selected)}" selected>${escapeHtml(item.unit || 'Unit lain')}</option>`}
+        ${units.map(unit => `
+          <option value="${escapeHtml(unit.id)}" ${unit.id === selected ? 'selected' : ''}>${escapeHtml(unit.name)}</option>
+        `).join('')}
+      </select>
+      <p class="text-small text-secondary">Dipakai untuk menyaring lokasi per unit di form pekerjaan.</p>
+    </div>
+  `;
 
 }
 
@@ -11823,6 +11876,17 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
 
+  if (event.target.name === 'team' && event.target.closest('#mdLocationForm')) {
+    const box = byId('mdLocUnitBox');
+    const team = event.target.value === '1';
+    if (box) {
+      box.hidden = !team;
+      const select = box.querySelector('select');
+      if (select) select.disabled = !team;
+    }
+    return;
+  }
+
   if (event.target.name === 'woType') {
     const box = byId('mdWpRuleBox');
     if (box) box.hidden = event.target.value !== '1';
@@ -11931,6 +11995,15 @@ document.addEventListener('submit', async event => {
       const teamInput = form.querySelector('[name="team"]:checked');
 
       payload.team = !!teamInput && teamInput.value === '1';
+
+      const unitInput = form.querySelector('[name="unitId"]');
+
+      if (unitInput && !unitInput.disabled) payload.unitId = unitInput.value;
+      else delete payload.unitId;
+
+      if (payload.team && unitInput && !unitInput.value) {
+        throw new Error('Pilih unit pemilik Lokasi Tim.');
+      }
 
       result = await callServer(
 
@@ -13225,6 +13298,8 @@ function openWKForm(id = '') {
 
   );
 
+  wkState.formLocations = locations;
+
 
   if (!categories.length) {
 
@@ -13354,7 +13429,7 @@ function openWKForm(id = '') {
         </div>
 
 
-        <div>
+        <div class="wk-loc-field">
 
           <label class="wt-label">
 
@@ -13362,20 +13437,39 @@ function openWKForm(id = '') {
 
           </label>
 
+          <div class="wk-loc-filter">
+
+            <select class="wt-select" name="wkLocUnit" aria-label="Filter unit lokasi">
+              ${wkLocUnitOptions(locations, wkLocDefaultUnit(locations, work.locationId))}
+            </select>
+
+            <input class="wt-input" type="search" name="wkLocSearch"
+              placeholder="Cari lokasi..." aria-label="Cari lokasi" autocomplete="off">
+
+          </div>
+
           <select class="wt-select"
 
             name="locationId">
 
             ${wkOption('','Tanpa Lokasi',work.locationId)}
 
-                        ${locations.map(item => `
-              <option value="${escapeHtml(item.id)}" data-team="${item.team === false ? '0' : '1'}"
-                ${String(item.id) === String(work.locationId) ? 'selected' : ''}>
-                ${escapeHtml(item.name + (item.team === false ? ' (Pribadi)' : '') + (item.active ? '' : ' (Nonaktif)'))}
-              </option>
+            ${locations.filter(item => String(item.id) === String(work.locationId)).map(item => `
+              <option value="${escapeHtml(item.id)}" selected>${escapeHtml(item.name)}</option>
             `).join('')}
 
           </select>
+
+          <div class="wk-loc-new" hidden>
+
+            <input class="wt-input" name="newLocation" maxlength="150"
+              placeholder="Nama lokasi lain (mis. Rumah, Kantor Vendor)">
+
+            <p class="text-small text-secondary">
+              Disimpan sebagai Lokasi Pribadi (unit Pribadi), hanya terlihat oleh Anda.
+            </p>
+
+          </div>
 
         </div>
 
@@ -13661,7 +13755,179 @@ function openWKForm(id = '') {
 
   tmFilterCategories(byId('wkWorkForm'));
 
+  wkRenderLocOptions(byId('wkWorkForm'));
+
 }
+
+
+/* ==========================================
+   LOKASI: FILTER UNIT, CARI & LOKASI PRIBADI
+   Lokasi Tim dikelompokkan per unit pemiliknya.
+   Lokasi Pribadi (unit "Pribadi") hanya terlihat pemiliknya.
+========================================== */
+
+function wkLocUnitKey(item) {
+
+  return item.team === false ? 'PRIBADI' : String(item.unitId || '');
+
+}
+
+
+function wkLocUnitLabel(key, items) {
+
+  if (key === 'PRIBADI') return 'Pribadi';
+
+  if (!key) return 'Tanpa unit';
+
+  const found = (items || []).find(item => wkLocUnitKey(item) === key && item.unit);
+
+  return found ? found.unit : 'Unit lain';
+
+}
+
+
+/* Urutan unit: unit sendiri dulu, lalu nama, "Tanpa unit", terakhir "Pribadi". */
+function wkLocUnitKeys(items) {
+
+  const mine = String((wkState.data && wkState.data.myUnitId) || '');
+
+  const keys = Array.from(new Set(items.map(wkLocUnitKey)));
+
+  const rank = key => key === mine && key ? 0 : key === 'PRIBADI' ? 3 : !key ? 2 : 1;
+
+  return keys.sort((a, b) => (rank(a) - rank(b)) ||
+    wkLocUnitLabel(a, items).localeCompare(wkLocUnitLabel(b, items), 'id'));
+
+}
+
+
+function wkLocDefaultUnit(items, currentId) {
+
+  if (currentId) return '';
+
+  const mine = String((wkState.data && wkState.data.myUnitId) || '');
+
+  return mine && items.some(item => wkLocUnitKey(item) === mine) ? mine : '';
+
+}
+
+
+function wkLocUnitOptions(items, selected) {
+
+  const keys = wkLocUnitKeys(items);
+
+  if (keys.indexOf('PRIBADI') < 0) keys.push('PRIBADI');
+
+  return wkOption('', 'Semua unit', selected) +
+    keys.map(key => wkOption(key, wkLocUnitLabel(key, items), selected)).join('');
+
+}
+
+
+function wkRenderLocOptions(form) {
+
+  const select = form && form.querySelector('[name="locationId"]');
+
+  if (!select) return;
+
+  const items = wkState.formLocations || [];
+
+  const team = form.dataset.locTeam === '1';
+
+  const unitSel = form.querySelector('[name="wkLocUnit"]');
+
+  // Work Order tim hanya memakai Lokasi Tim.
+  if (unitSel) {
+    const own = unitSel.querySelector('option[value="PRIBADI"]');
+    if (own) own.hidden = own.disabled = team;
+    if (team && unitSel.value === 'PRIBADI') unitSel.value = '';
+  }
+
+  const unit = unitSel ? unitSel.value : '';
+
+  const search = form.querySelector('[name="wkLocSearch"]');
+
+  const query = search ? search.value.trim().toLowerCase() : '';
+
+  const current = select.value;
+
+  const list = items.filter(item =>
+    (!team || item.team !== false) &&
+    (String(item.id) === current || (
+      (!unit || wkLocUnitKey(item) === unit) &&
+      (!query || String(item.name).toLowerCase().indexOf(query) > -1 ||
+        String(item.unit || '').toLowerCase().indexOf(query) > -1)
+    )));
+
+  const option = item => `
+    <option value="${escapeHtml(item.id)}" data-team="${item.team === false ? '0' : '1'}">
+      ${escapeHtml(item.name + (item.active ? '' : ' (Nonaktif)'))}
+    </option>`;
+
+  const groups = wkLocUnitKeys(list).map(key => {
+    const rows = list.filter(item => wkLocUnitKey(item) === key)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'id'));
+    return `<optgroup label="${escapeHtml(wkLocUnitLabel(key, items))}">${rows.map(option).join('')}</optgroup>`;
+  }).join('');
+
+  select.innerHTML = wkOption('', list.length || !(unit || query) ? 'Tanpa Lokasi' : 'Tanpa Lokasi (tidak ada yang cocok)', '') +
+    groups +
+    (team ? '' : '<option value="__new__">+ Lokasi lain (pribadi)...</option>');
+
+  select.value = Array.from(select.options).some(item => item.value === current) ? current : '';
+
+  wkToggleNewLocation(form);
+
+}
+
+
+function wkToggleNewLocation(form) {
+
+  const box = form.querySelector('.wk-loc-new');
+
+  const select = form.querySelector('[name="locationId"]');
+
+  if (!box || !select) return;
+
+  const show = select.value === '__new__';
+
+  box.hidden = !show;
+
+  const input = box.querySelector('[name="newLocation"]');
+
+  if (input) {
+    input.required = show;
+    input.disabled = !show;
+    if (show && document.activeElement === select) setTimeout(() => input.focus(), 0);
+  }
+
+}
+
+
+document.addEventListener('input', event => {
+
+  const target = event.target;
+
+  const form = target.closest && target.closest('#wkWorkForm');
+
+  if (form && target.name === 'wkLocSearch') wkRenderLocOptions(form);
+
+});
+
+
+document.addEventListener('change', event => {
+
+  const target = event.target;
+
+  const form = target.closest && target.closest('#wkWorkForm');
+
+  if (!form) return;
+
+  if (target.name === 'wkLocUnit') wkRenderLocOptions(form);
+
+  if (target.name === 'locationId') wkToggleNewLocation(form);
+
+});
 
 
 /* ==========================================
@@ -14840,6 +15106,12 @@ document.addEventListener('submit', async event => {
       payload.reminder = form.elements.reminder.checked;
 
       delete payload.tmOutage;
+
+      delete payload.wkLocUnit;
+
+      delete payload.wkLocSearch;
+
+      if (payload.locationId !== '__new__') delete payload.newLocation;
 
             const typeInput = form.querySelector('[name="workType"]:checked') ||
         form.querySelector('input[type="hidden"][name="workType"]');
@@ -17631,20 +17903,11 @@ function tmFilterCategories(form) {
 
   }
 
-  // Lokasi: Work Order tim hanya Lokasi Tim; pekerjaan pribadi boleh keduanya.
-  const location = form.querySelector('[name="locationId"]');
+  // Lokasi: Work Order tim hanya Lokasi Tim; pekerjaan pribadi boleh keduanya
+  // (termasuk lokasi lain yang disimpan sebagai Lokasi Pribadi).
+  form.dataset.locTeam = team ? '1' : '0';
 
-  if (location) {
-
-    Array.from(location.options).forEach(option => {
-      if (option.value) option.hidden = team && option.dataset.team === '0';
-    });
-
-    const chosen = location.options[location.selectedIndex];
-
-    if (team && chosen && chosen.dataset.team === '0') location.value = '';
-
-  }
+  if (typeof wkRenderLocOptions === 'function') wkRenderLocOptions(form);
 
 }
 
