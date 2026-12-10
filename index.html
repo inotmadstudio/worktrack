@@ -13766,37 +13766,111 @@ function openWKForm(id = '') {
    Lokasi Pribadi (unit "Pribadi") hanya terlihat pemiliknya.
 ========================================== */
 
+const WK_LOC_NONE = '__none__';
+
+
+/* Rantai unit lokasi (induk › sub › sub-sub). Data lama tanpa rantai memakai unitnya saja. */
+function wkLocChain(item) {
+
+  if (item.team === false) return [];
+
+  if (Array.isArray(item.unitChain) && item.unitChain.length) return item.unitChain;
+
+  return item.unitId ? [{ id: String(item.unitId), name: item.unit || '' }] : [];
+
+}
+
+
+/* Kelompok di daftar lokasi: unit pemilik lokasi, "Tanpa unit", atau "Pribadi". */
 function wkLocUnitKey(item) {
 
-  return item.team === false ? 'PRIBADI' : String(item.unitId || '');
+  if (item.team === false) return 'PRIBADI';
+
+  const chain = wkLocChain(item);
+
+  return chain.length ? String(chain[chain.length - 1].id) : WK_LOC_NONE;
+
+}
+
+
+/* Jalur unit untuk urutan bertingkat, mis. "UPT › ULTG › GI". */
+function wkLocUnitPath(key, items) {
+
+  for (const item of items || []) {
+    const chain = wkLocChain(item);
+    const index = chain.findIndex(node => String(node.id) === String(key));
+    if (index > -1) return chain.slice(0, index + 1).map(node => node.name || '').join(' › ');
+  }
+
+  return wkLocUnitName(key, items);
+
+}
+
+
+/* Lokasi termasuk filter bila unitnya = unit terpilih atau sub/sub-sub unitnya. */
+function wkLocInUnit(item, unit) {
+
+  if (!unit) return true;
+
+  if (unit === 'PRIBADI') return item.team === false;
+
+  if (unit === WK_LOC_NONE) return item.team !== false && !wkLocChain(item).length;
+
+  return wkLocChain(item).some(node => String(node.id) === unit);
+
+}
+
+
+/* Nama unit dari rantai lokasi mana pun. */
+function wkLocUnitName(id, items) {
+
+  if (id === 'PRIBADI') return 'Pribadi';
+
+  if (id === WK_LOC_NONE) return 'Tanpa unit';
+
+  for (const item of items || []) {
+    const node = wkLocChain(item).find(entry => String(entry.id) === String(id) && entry.name);
+    if (node) return node.name;
+  }
+
+  return 'Unit lain';
 
 }
 
 
 function wkLocUnitLabel(key, items) {
 
-  if (key === 'PRIBADI') return 'Pribadi';
-
-  if (!key) return 'Tanpa unit';
-
-  const found = (items || []).find(item => wkLocUnitKey(item) === key && item.unit);
-
-  return found ? found.unit : 'Unit lain';
+  return wkLocUnitName(key, items);
 
 }
 
 
-/* Urutan unit: unit sendiri dulu, lalu nama, "Tanpa unit", terakhir "Pribadi". */
+/* Urutan kelompok mengikuti hirarki: Unit, lalu Sub Unit & Sub-Sub Unit di bawahnya;
+   "Tanpa unit" dan "Pribadi" di akhir. */
 function wkLocUnitKeys(items) {
-
-  const mine = String((wkState.data && wkState.data.myUnitId) || '');
 
   const keys = Array.from(new Set(items.map(wkLocUnitKey)));
 
-  const rank = key => key === mine && key ? 0 : key === 'PRIBADI' ? 3 : !key ? 2 : 1;
+  const rank = key => key === 'PRIBADI' ? 2 : key === WK_LOC_NONE ? 1 : 0;
 
   return keys.sort((a, b) => (rank(a) - rank(b)) ||
-    wkLocUnitLabel(a, items).localeCompare(wkLocUnitLabel(b, items), 'id'));
+    wkLocUnitPath(a, items).localeCompare(wkLocUnitPath(b, items), 'id'));
+
+}
+
+
+function wkLocMyRoot(items) {
+
+  const mine = String((wkState.data && wkState.data.myUnitId) || '');
+
+  if (!mine) return '';
+
+  for (const item of items || []) {
+    const chain = wkLocChain(item);
+    if (chain.some(node => String(node.id) === mine)) return String(chain[0].id);
+  }
+
+  return '';
 
 }
 
@@ -13807,19 +13881,50 @@ function wkLocDefaultUnit(items, currentId) {
 
   const mine = String((wkState.data && wkState.data.myUnitId) || '');
 
-  return mine && items.some(item => wkLocUnitKey(item) === mine) ? mine : '';
+  return mine && items.some(item => wkLocInUnit(item, mine)) ? mine : '';
 
 }
 
 
+/* Pilihan filter bertingkat: Unit, lalu Sub Unit & Sub-Sub Unit menjorok di bawahnya. */
 function wkLocUnitOptions(items, selected) {
 
-  const keys = wkLocUnitKeys(items);
+  const nodes = new Map();
 
-  if (keys.indexOf('PRIBADI') < 0) keys.push('PRIBADI');
+  items.forEach(item => {
+    let parent = '';
+    wkLocChain(item).forEach(node => {
+      const id = String(node.id);
+      if (!nodes.has(id)) nodes.set(id, { id: id, parent: parent, name: node.name || '' });
+      else if (!nodes.get(id).name && node.name) nodes.get(id).name = node.name;
+      parent = id;
+    });
+  });
 
-  return wkOption('', 'Semua unit', selected) +
-    keys.map(key => wkOption(key, wkLocUnitLabel(key, items), selected)).join('');
+  const children = parent => Array.from(nodes.values())
+    .filter(node => node.parent === parent)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'id'));
+
+  const mineRoot = wkLocMyRoot(items);
+
+  const roots = children('').sort((a, b) => (b.id === mineRoot) - (a.id === mineRoot));
+
+  let html = wkOption('', 'Semua unit', selected);
+
+  const walk = (node, depth) => {
+    const count = items.filter(item => wkLocInUnit(item, node.id)).length;
+    html += wkOption(node.id, '   '.repeat(depth) + (depth ? '› ' : '') +
+      (node.name || 'Unit lain') + ' (' + count + ')', selected);
+    children(node.id).forEach(child => walk(child, depth + 1));
+  };
+
+  roots.forEach(node => walk(node, 0));
+
+  if (items.some(item => wkLocInUnit(item, WK_LOC_NONE))) html += wkOption(WK_LOC_NONE, 'Tanpa unit', selected);
+
+  html += wkOption('PRIBADI', 'Pribadi', selected);
+
+  return html;
 
 }
 
@@ -13854,9 +13959,9 @@ function wkRenderLocOptions(form) {
   const list = items.filter(item =>
     (!team || item.team !== false) &&
     (String(item.id) === current || (
-      (!unit || wkLocUnitKey(item) === unit) &&
+      wkLocInUnit(item, unit) &&
       (!query || String(item.name).toLowerCase().indexOf(query) > -1 ||
-        String(item.unit || '').toLowerCase().indexOf(query) > -1)
+        wkLocChain(item).some(node => String(node.name || '').toLowerCase().indexOf(query) > -1))
     )));
 
   const option = item => `
@@ -13867,7 +13972,9 @@ function wkRenderLocOptions(form) {
   const groups = wkLocUnitKeys(list).map(key => {
     const rows = list.filter(item => wkLocUnitKey(item) === key)
       .sort((a, b) => String(a.name).localeCompare(String(b.name), 'id'));
-    return `<optgroup label="${escapeHtml(wkLocUnitLabel(key, items))}">${rows.map(option).join('')}</optgroup>`;
+    const depth = Math.max(0, wkLocUnitPath(key, items).split(' › ').length - 1);
+    const label = (depth ? '\u00A0\u00A0'.repeat(depth) + '› ' : '') + wkLocUnitLabel(key, items);
+    return `<optgroup label="${escapeHtml(label)}">${rows.map(option).join('')}</optgroup>`;
   }).join('');
 
   select.innerHTML = wkOption('', list.length || !(unit || query) ? 'Tanpa Lokasi' : 'Tanpa Lokasi (tidak ada yang cocok)', '') +
