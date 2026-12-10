@@ -2928,6 +2928,17 @@
     margin-bottom: 8px;
   }
 
+  .wk-loc-sub {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .wk-loc-sub[hidden] {
+    display: none;
+  }
+
   .wk-loc-new {
     margin-top: 8px;
   }
@@ -13448,6 +13459,8 @@ function openWKForm(id = '') {
 
           </div>
 
+          <div class="wk-loc-sub" hidden></div>
+
           <select class="wt-select"
 
             name="locationId">
@@ -13753,6 +13766,10 @@ function openWKForm(id = '') {
 
   wkUpdateDateField(existing);
 
+  if (!existing && byId('wkWorkForm')) {
+    byId('wkWorkForm').dataset.locPreset = wkLocMyChain(locations).join(',');
+  }
+
   tmFilterCategories(byId('wkWorkForm'));
 
   wkRenderLocOptions(byId('wkWorkForm'));
@@ -13766,37 +13783,129 @@ function openWKForm(id = '') {
    Lokasi Pribadi (unit "Pribadi") hanya terlihat pemiliknya.
 ========================================== */
 
+const WK_LOC_NONE = '__none__';
+
+
+/* Rantai unit lokasi (induk › sub › sub-sub). Data lama tanpa rantai memakai unitnya saja. */
+function wkLocChain(item) {
+
+  if (item.team === false) return [];
+
+  if (Array.isArray(item.unitChain) && item.unitChain.length) return item.unitChain;
+
+  return item.unitId ? [{ id: String(item.unitId), name: item.unit || '' }] : [];
+
+}
+
+
+/* Kelompok di daftar lokasi: unit pemilik lokasi, "Tanpa unit", atau "Pribadi". */
 function wkLocUnitKey(item) {
 
-  return item.team === false ? 'PRIBADI' : String(item.unitId || '');
+  if (item.team === false) return 'PRIBADI';
+
+  const chain = wkLocChain(item);
+
+  return chain.length ? String(chain[chain.length - 1].id) : WK_LOC_NONE;
+
+}
+
+
+/* Jalur unit untuk urutan bertingkat, mis. "UPT › ULTG › GI". */
+function wkLocUnitPath(key, items) {
+
+  for (const item of items || []) {
+    const chain = wkLocChain(item);
+    const index = chain.findIndex(node => String(node.id) === String(key));
+    if (index > -1) return chain.slice(0, index + 1).map(node => node.name || '').join(' › ');
+  }
+
+  return wkLocUnitName(key, items);
+
+}
+
+
+/* Lokasi termasuk filter bila unitnya = unit terpilih atau sub/sub-sub unitnya. */
+function wkLocInUnit(item, unit) {
+
+  if (!unit) return true;
+
+  if (unit === 'PRIBADI') return item.team === false;
+
+  if (unit === WK_LOC_NONE) return item.team !== false && !wkLocChain(item).length;
+
+  return wkLocChain(item).some(node => String(node.id) === unit);
+
+}
+
+
+/* Nama unit dari rantai lokasi mana pun. */
+function wkLocUnitName(id, items) {
+
+  if (id === 'PRIBADI') return 'Pribadi';
+
+  if (id === WK_LOC_NONE) return 'Tanpa unit';
+
+  for (const item of items || []) {
+    const node = wkLocChain(item).find(entry => String(entry.id) === String(id) && entry.name);
+    if (node) return node.name;
+  }
+
+  return 'Unit lain';
 
 }
 
 
 function wkLocUnitLabel(key, items) {
 
-  if (key === 'PRIBADI') return 'Pribadi';
-
-  if (!key) return 'Tanpa unit';
-
-  const found = (items || []).find(item => wkLocUnitKey(item) === key && item.unit);
-
-  return found ? found.unit : 'Unit lain';
+  return wkLocUnitName(key, items);
 
 }
 
 
-/* Urutan unit: unit sendiri dulu, lalu nama, "Tanpa unit", terakhir "Pribadi". */
+/* Urutan kelompok mengikuti hirarki: Unit, lalu Sub Unit & Sub-Sub Unit di bawahnya;
+   "Tanpa unit" dan "Pribadi" di akhir. */
 function wkLocUnitKeys(items) {
-
-  const mine = String((wkState.data && wkState.data.myUnitId) || '');
 
   const keys = Array.from(new Set(items.map(wkLocUnitKey)));
 
-  const rank = key => key === mine && key ? 0 : key === 'PRIBADI' ? 3 : !key ? 2 : 1;
+  const rank = key => key === 'PRIBADI' ? 2 : key === WK_LOC_NONE ? 1 : 0;
 
   return keys.sort((a, b) => (rank(a) - rank(b)) ||
-    wkLocUnitLabel(a, items).localeCompare(wkLocUnitLabel(b, items), 'id'));
+    wkLocUnitPath(a, items).localeCompare(wkLocUnitPath(b, items), 'id'));
+
+}
+
+
+function wkLocMyRoot(items) {
+
+  const mine = String((wkState.data && wkState.data.myUnitId) || '');
+
+  if (!mine) return '';
+
+  for (const item of items || []) {
+    const chain = wkLocChain(item);
+    if (chain.some(node => String(node.id) === mine)) return String(chain[0].id);
+  }
+
+  return '';
+
+}
+
+
+/* Rantai unit pengguna (id induk teratas sampai unitnya) bila ada lokasi di dalamnya. */
+function wkLocMyChain(items) {
+
+  const mine = String((wkState.data && wkState.data.myUnitId) || '');
+
+  if (!mine) return [];
+
+  for (const item of items || []) {
+    const chain = wkLocChain(item);
+    const index = chain.findIndex(node => String(node.id) === mine);
+    if (index > -1) return chain.slice(0, index + 1).map(node => String(node.id));
+  }
+
+  return [];
 
 }
 
@@ -13805,21 +13914,129 @@ function wkLocDefaultUnit(items, currentId) {
 
   if (currentId) return '';
 
-  const mine = String((wkState.data && wkState.data.myUnitId) || '');
-
-  return mine && items.some(item => wkLocUnitKey(item) === mine) ? mine : '';
+  return wkLocMyChain(items)[0] || '';
 
 }
 
 
+/* Pohon unit dari rantai lokasi: id -> {id, parent, name}. */
+function wkLocUnitTree(items) {
+
+  const nodes = new Map();
+
+  items.forEach(item => {
+    let parent = '';
+    wkLocChain(item).forEach(node => {
+      const id = String(node.id);
+      if (!nodes.has(id)) nodes.set(id, { id: id, parent: parent, name: node.name || '' });
+      else if (!nodes.get(id).name && node.name) nodes.get(id).name = node.name;
+      parent = id;
+    });
+  });
+
+  return nodes;
+
+}
+
+
+function wkLocChildren(nodes, parent) {
+
+  return Array.from(nodes.values())
+    .filter(node => node.parent === parent)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'id'));
+
+}
+
+
+function wkLocCountLabel(items, node) {
+
+  return (node.name || 'Unit lain') + ' (' + items.filter(item => wkLocInUnit(item, node.id)).length + ')';
+
+}
+
+
+/* Filter pertama: Unit (induk teratas), "Tanpa unit" dan "Pribadi". */
 function wkLocUnitOptions(items, selected) {
 
-  const keys = wkLocUnitKeys(items);
+  const nodes = wkLocUnitTree(items);
 
-  if (keys.indexOf('PRIBADI') < 0) keys.push('PRIBADI');
+  const mineRoot = wkLocMyRoot(items);
 
-  return wkOption('', 'Semua unit', selected) +
-    keys.map(key => wkOption(key, wkLocUnitLabel(key, items), selected)).join('');
+  const roots = wkLocChildren(nodes, '').sort((a, b) => (b.id === mineRoot) - (a.id === mineRoot));
+
+  let html = wkOption('', 'Semua unit', selected);
+
+  roots.forEach(node => { html += wkOption(node.id, wkLocCountLabel(items, node), selected); });
+
+  if (items.some(item => wkLocInUnit(item, WK_LOC_NONE))) html += wkOption(WK_LOC_NONE, 'Tanpa unit', selected);
+
+  html += wkOption('PRIBADI', 'Pribadi', selected);
+
+  return html;
+
+}
+
+
+/* Filter bertingkat: setelah Unit dipilih muncul Sub Unit, lalu Sub-Sub Unit. */
+const WK_LOC_LEVELS = ['Sub Unit', 'Sub-Sub Unit'];
+
+
+function wkLocRenderSubs(form) {
+
+  const box = form.querySelector('.wk-loc-sub');
+
+  const root = form.querySelector('[name="wkLocUnit"]');
+
+  if (!box || !root) return;
+
+  const items = wkState.formLocations || [];
+
+  const nodes = wkLocUnitTree(items);
+
+  // Pilihan awal: mengikuti unit pengguna (sekali saat form dibuka).
+  const preset = form.dataset.locPreset ? form.dataset.locPreset.split(',') : null;
+
+  delete form.dataset.locPreset;
+
+  const previous = WK_LOC_LEVELS.map((label, index) => {
+    const input = box.querySelector('[name="wkLocUnit' + (index + 1) + '"]');
+    return preset ? (preset[index + 1] || '') : (input ? input.value : '');
+  });
+
+  let parent = root.value;
+
+  let html = '';
+
+  WK_LOC_LEVELS.forEach((label, index) => {
+    const children = parent && nodes.has(parent) ? wkLocChildren(nodes, parent) : [];
+    if (!children.length) { parent = ''; return; }
+    const value = children.some(node => node.id === previous[index]) ? previous[index] : '';
+    html += `
+      <select class="wt-select" name="wkLocUnit${index + 1}" aria-label="Filter ${label}">
+        ${wkOption('', 'Semua ' + label.toLowerCase(), value)}
+        ${children.map(node => wkOption(node.id, wkLocCountLabel(items, node), value)).join('')}
+      </select>`;
+    parent = value;
+  });
+
+  box.innerHTML = html;
+
+  box.hidden = !html;
+
+}
+
+
+/* Unit terpilih paling dalam (Sub-Sub Unit > Sub Unit > Unit). */
+function wkLocSelectedUnit(form) {
+
+  const names = ['wkLocUnit2', 'wkLocUnit1', 'wkLocUnit'];
+
+  for (const name of names) {
+    const input = form.querySelector('[name="' + name + '"]');
+    if (input && input.value) return input.value;
+  }
+
+  return '';
 
 }
 
@@ -13843,7 +14060,9 @@ function wkRenderLocOptions(form) {
     if (team && unitSel.value === 'PRIBADI') unitSel.value = '';
   }
 
-  const unit = unitSel ? unitSel.value : '';
+  wkLocRenderSubs(form);
+
+  const unit = wkLocSelectedUnit(form);
 
   const search = form.querySelector('[name="wkLocSearch"]');
 
@@ -13854,9 +14073,9 @@ function wkRenderLocOptions(form) {
   const list = items.filter(item =>
     (!team || item.team !== false) &&
     (String(item.id) === current || (
-      (!unit || wkLocUnitKey(item) === unit) &&
+      wkLocInUnit(item, unit) &&
       (!query || String(item.name).toLowerCase().indexOf(query) > -1 ||
-        String(item.unit || '').toLowerCase().indexOf(query) > -1)
+        wkLocChain(item).some(node => String(node.name || '').toLowerCase().indexOf(query) > -1))
     )));
 
   const option = item => `
@@ -13867,7 +14086,9 @@ function wkRenderLocOptions(form) {
   const groups = wkLocUnitKeys(list).map(key => {
     const rows = list.filter(item => wkLocUnitKey(item) === key)
       .sort((a, b) => String(a.name).localeCompare(String(b.name), 'id'));
-    return `<optgroup label="${escapeHtml(wkLocUnitLabel(key, items))}">${rows.map(option).join('')}</optgroup>`;
+    const depth = Math.max(0, wkLocUnitPath(key, items).split(' › ').length - 1);
+    const label = (depth ? '\u00A0\u00A0'.repeat(depth) + '› ' : '') + wkLocUnitLabel(key, items);
+    return `<optgroup label="${escapeHtml(label)}">${rows.map(option).join('')}</optgroup>`;
   }).join('');
 
   select.innerHTML = wkOption('', list.length || !(unit || query) ? 'Tanpa Lokasi' : 'Tanpa Lokasi (tidak ada yang cocok)', '') +
@@ -13923,7 +14144,7 @@ document.addEventListener('change', event => {
 
   if (!form) return;
 
-  if (target.name === 'wkLocUnit') wkRenderLocOptions(form);
+  if (/^wkLocUnit\d?$/.test(target.name)) wkRenderLocOptions(form);
 
   if (target.name === 'locationId') wkToggleNewLocation(form);
 
@@ -15108,6 +15329,10 @@ document.addEventListener('submit', async event => {
       delete payload.tmOutage;
 
       delete payload.wkLocUnit;
+
+      delete payload.wkLocUnit1;
+
+      delete payload.wkLocUnit2;
 
       delete payload.wkLocSearch;
 
