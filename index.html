@@ -16954,12 +16954,290 @@ function openTKReopenMenu() {
 
 
 /* ==========================================
+   SIMPAN CEPAT (TANPA MENUNGGU SINKRON)
+   Edit task, tanggal checklist & urutan task
+   langsung tampil di perangkat. Pengiriman ke
+   server berjalan di latar belakang, berurutan.
+   Jika server menolak, detail dimuat ulang dari
+   server dan pesan kesalahan ditampilkan.
+========================================== */
+
+const tkSync = { queue: [], running: false, works: new Set(), errors: [], waiters: [] };
+
+let tkDetailScroll = 0;
+
+
+function tkModalScroller() {
+
+  const body = byId('modalBody');
+
+  return body ? (body.closest('.modal-panel') || body.parentElement) : null;
+
+}
+
+
+/* Ingat posisi gulir detail sebelum membuka form task. */
+function tkRememberScroll() {
+
+  const box = tkModalScroller();
+
+  tkDetailScroll = box ? box.scrollTop : 0;
+
+}
+
+
+/* Tampilkan detail dari data di perangkat (tanpa memuat ulang). */
+function tkShowCachedDetail(scrollTop) {
+
+  const detail = wkState.detail;
+
+  if (!detail) return;
+
+  wkOpenModal('Detail Pekerjaan', '');
+
+  renderWKDetail(detail);
+
+  const box = tkModalScroller();
+
+  if (box && scrollTop) box.scrollTop = scrollTop;
+
+}
+
+
+function tkIsoToDisplay(iso) {
+
+  const parts = String(iso || '').split('-');
+
+  return parts.length === 3 ? parts[2] + '/' + parts[1] + '/' + parts[0] : '';
+
+}
+
+
+/* Terapkan perubahan ke data di perangkat. false = harus lewat server biasa. */
+function tkApplyLocal(payload) {
+
+  const detail = wkState.detail;
+
+  if (!detail || !detail.work || detail.work.id !== payload.workId) return false;
+
+  const work = detail.work;
+
+  const tasks = detail.tasks || [];
+
+  const index = tasks.findIndex(item => item.id === payload.taskId);
+
+  if (index < 0 || work.status === 'Cancelled' || work.status === 'On Hold') return false;
+
+  const task = tasks[index];
+
+  if (payload.action === 'edit') {
+
+    const name = String(payload.name || '').replace(/\s+/g, ' ').trim();
+
+    if (!task.system) {
+
+      if (!name) return false;
+
+      // Nama ganda: biarkan server yang menolak dengan pesannya.
+      if (tasks.some(item => item.id !== task.id &&
+        String(item.name || '').trim().toLowerCase() === name.toLowerCase())) return false;
+
+      task.name = name;
+
+    }
+
+    task.note = String(payload.note || '');
+
+    return true;
+
+  }
+
+  if (payload.action === 'check') {
+
+    if (task.system || !['On Progress', 'Completed'].includes(work.status)) return false;
+
+    if (!task.checked && typeof tmTaskLocked === 'function' && tmTaskLocked(work)) return false;
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(payload.date || ''))) return false;
+
+    task.checked = true;
+
+    task.backdate = true;
+
+    task.checkedAt = tkIsoToDisplay(payload.date);
+
+    task.checkedBy = (state.user && state.user.name) || task.checkedBy || '';
+
+    if (typeof tmDrafts !== 'undefined' && tmDrafts.get(work.id)) {
+      tmDrafts.get(work.id).checks.delete(task.id);
+    }
+
+    return true;
+
+  }
+
+  if (payload.action === 'move-up' || payload.action === 'move-down') {
+
+    const next = index + (payload.action === 'move-up' ? -1 : 1);
+
+    if (task.system || next < 0 || next >= tasks.length || tasks[next].system) return false;
+
+    [tasks[index], tasks[next]] = [tasks[next], tasks[index]];
+
+    return true;
+
+  }
+
+  return false;
+
+}
+
+
+function tkSyncWait() {
+
+  if (!tkSync.running && !tkSync.queue.length) return Promise.resolve();
+
+  return new Promise(resolve => tkSync.waiters.push(resolve));
+
+}
+
+
+function tkQueueSave(payload) {
+
+  tkSync.queue.push({ ...payload, lastWrite: true });
+
+  tkSync.works.add(payload.workId);
+
+  tkRunQueue();
+
+}
+
+
+async function tkRunQueue() {
+
+  if (tkSync.running) return;
+
+  tkSync.running = true;
+
+  while (tkSync.queue.length) {
+
+    const payload = tkSync.queue.shift();
+
+    try {
+
+      const result = await callServer('mutateWorkTask', payload);
+
+      if (result.warning) showToast(result.warning, 'error');
+
+      const detail = wkState.detail;
+
+      if (result.revision && detail && detail.work && detail.work.id === payload.workId) {
+        detail.work.revision = result.revision;
+      }
+
+    } catch (error) {
+
+      tkSync.errors.push(error.message);
+
+    }
+
+  }
+
+  tkSync.running = false;
+
+  const works = Array.from(tkSync.works);
+
+  const errors = tkSync.errors.splice(0);
+
+  tkSync.works.clear();
+
+  if (errors.length) {
+    showToast('Perubahan task gagal disimpan: ' + errors[0], 'error');
+  }
+
+  await tkRefreshAfterSync(works);
+
+  tkSync.waiters.splice(0).forEach(resolve => resolve());
+
+}
+
+
+/* Setelah sinkron: perbarui daftar & detail di latar belakang. */
+async function tkRefreshAfterSync(works) {
+
+  if (['works', 'sppd'].includes(state.currentPage)) {
+    renderWorkManagement().catch(() => {});
+  } else if (state.currentPage === 'dashboard') {
+    try { renderDashboard(); } catch (error) { /* abaikan */ }
+  }
+
+  const current = wkState.detail;
+
+  if (!current || !current.work || works.indexOf(current.work.id) < 0) return;
+
+  const workId = current.work.id;
+
+  try {
+
+    const fresh = await callServer('getTaskEditorData', workId);
+
+    // Ada perubahan baru yang belum terkirim: tunggu sinkron berikutnya.
+    if (tkSync.running || tkSync.queue.length) return;
+
+    if (!wkState.detail || !wkState.detail.work || wkState.detail.work.id !== workId) return;
+
+    const oldStatus = wkState.detail.work.status;
+
+    wkState.detail = fresh;
+
+    // Form task sedang terbuka atau modal ditutup: cukup perbarui data.
+    const panel = byId('tkPanel');
+
+    if (byId('modalOverlay').hidden || !panel) return;
+
+    const box = tkModalScroller();
+
+    const top = box ? box.scrollTop : 0;
+
+    // Form Berita Acara / Surat Tugas yang sedang diisi tidak ditimpa.
+    if (fresh.work.status === oldStatus && (byId('tmBaForm') || byId('tmSppdFormEl'))) {
+      panel.outerHTML = renderTKPanel(fresh);
+      refreshIcons();
+      if (typeof tmLoadPhotos === 'function') tmLoadPhotos();
+    } else {
+      renderWKDetail(fresh);
+    }
+
+    if (box) box.scrollTop = top;
+
+  } catch (error) {
+    // Gagal memuat ulang: data di perangkat tetap dipakai.
+  }
+
+}
+
+
+/* ==========================================
    EXECUTE TASK CHANGE
 ========================================== */
 
 async function tkExecute(payload, form = null) {
 
   if (tkState.busy || wkState.loading) return;
+
+  // Edit task, tanggal checklist & urutan: simpan langsung di perangkat.
+  if (!payload.reopenConfirmed && ['edit', 'check', 'move-up', 'move-down'].includes(payload.action) &&
+    tkApplyLocal(payload)) {
+
+    const scroll = form ? tkDetailScroll : (tkModalScroller() || {}).scrollTop || 0;
+
+    tkShowCachedDetail(scroll);
+
+    tkQueueSave(payload);
+
+    return;
+
+  }
 
 
   const workId = payload.workId;
@@ -17006,6 +17284,14 @@ async function tkExecute(payload, form = null) {
 
   try {
 
+    // Tunggu perubahan cepat sebelumnya terkirim, lalu pakai revisi terbaru.
+    await tkSyncWait();
+
+    if (wkState.detail && wkState.detail.work && wkState.detail.work.id === payload.workId &&
+      wkState.detail.work.revision) {
+      payload.revision = wkState.detail.work.revision;
+    }
+
     const result = await callServer(
 
       'mutateWorkTask',
@@ -17028,13 +17314,14 @@ async function tkExecute(payload, form = null) {
     // Refresh daftar pekerjaan agar progress
     // dan revision terbaru ikut diperbarui.
 
+    // Daftar diperbarui di latar belakang agar detail tampil lebih cepat.
     if (
 
       ['works', 'sppd'].includes(state.currentPage)
 
     ) {
 
-      await renderWorkManagement();
+      renderWorkManagement().catch(() => {});
 
     } else if (state.currentPage === 'dashboard') {
 
@@ -17136,12 +17423,16 @@ document.addEventListener('click', event => {
 
     case 'add':
 
+      tkRememberScroll();
+
       openTKAddForm();
 
       break;
 
 
     case 'edit':
+
+      tkRememberScroll();
 
       openTKEditForm(taskId);
 
@@ -17156,6 +17447,8 @@ document.addEventListener('click', event => {
 
 
     case 'backdate':
+
+      tkRememberScroll();
 
       openTKBackdateForm(taskId);
 
@@ -17186,7 +17479,12 @@ document.addEventListener('click', event => {
 
     case 'back':
 
-      openWKDetail(work.id);
+      // Kembali ke detail dari data di perangkat (tanpa memuat ulang).
+      if (wkState.detail && wkState.detail.work && wkState.detail.work.id === work.id) {
+        tkShowCachedDetail(tkDetailScroll);
+      } else {
+        openWKDetail(work.id);
+      }
 
       break;
 
@@ -18330,7 +18628,8 @@ function tmDetailSection(detail) {
 
   ` : '';
 
-  if (!tmIsTeam(w)) return baButton;
+  // Pekerjaan pribadi juga bisa melampirkan file PDF.
+  if (!tmIsTeam(w)) return tmDocsBox(w) + baButton;
 
   const team = w.team || [];
 
@@ -18501,7 +18800,9 @@ function tmSppdFormHtml(workId, data) {
 
   return `
     <form id="tmSppdFormEl" data-id="${escapeHtml(workId)}" style="margin-top:10px">
-      <label class="wt-label" for="tmSppdIssuer">1. Pejabat yang memberi perintah</label>
+      ${tmNumberField('tmSppdNumber', 'Nomor Surat Tugas', { number: d.number, fixed: d.numberFixed })}
+      ${tmLocationDatalist('tmSppdLocNames')}
+      <label class="wt-label" for="tmSppdIssuer" style="margin-top:8px">1. Pejabat yang memberi perintah</label>
       <select class="wt-input" id="tmSppdIssuer">
         ${data.issuers.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === d.issuerId ? 'selected' : ''}>${escapeHtml(p.name)} · ${escapeHtml(p.jabatan)}${p.hasSignature ? '' : ' (belum ada tanda tangan)'}</option>`).join('')}
       </select>
@@ -18520,8 +18821,8 @@ function tmSppdFormHtml(workId, data) {
           <label class="md-checkbox" style="display:block"><input type="radio" name="tmSppdTransport" value="Kendaraan Dinas" ${/umum/i.test(d.transport) ? '' : 'checked'}> Kendaraan Dinas</label>
           <label class="md-checkbox" style="display:block"><input type="radio" name="tmSppdTransport" value="Kendaraan Umum" ${/umum/i.test(d.transport) ? 'checked' : ''}> Kendaraan Umum</label>
         </div>
-        ${field('tmSppdFrom', '5a. Tempat berangkat', d.from, 'text', 'maxlength="120"')}
-        ${field('tmSppdTo', '5b. Tempat tujuan', d.to, 'text', 'maxlength="160"')}
+        ${field('tmSppdFrom', '5a. Tempat berangkat', d.from, 'text', 'maxlength="120" list="tmSppdLocNames"')}
+        ${field('tmSppdTo', '5b. Tempat tujuan', d.to, 'text', 'maxlength="160" list="tmSppdLocNames"')}
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         ${field('tmSppdStartDate', '6b. Tanggal berangkat', d.start, 'date')}
@@ -18543,6 +18844,78 @@ function tmSppdFormHtml(workId, data) {
       </div>
     </form>
   `;
+
+}
+
+
+/* ==========================================
+   NOMOR SURAT OTOMATIS & LOKASI MASTER
+========================================== */
+
+/* Kolom nomor surat: terisi nomor otomatis per divisi; bisa diganti manual. */
+function tmNumberField(id, label, info) {
+
+  info = info || {};
+
+  return `
+    <label class="wt-label" for="${id}">${escapeHtml(label)}</label>
+    <input class="wt-input" id="${id}" maxlength="80" value="${escapeHtml(info.number || '')}"
+      data-auto-number="${info.fixed ? '' : escapeHtml(info.number || '')}"
+      placeholder="Kosongkan untuk nomor otomatis">
+    <small class="text-secondary">
+      ${info.fixed
+        ? 'Nomor sudah diberikan untuk pekerjaan ini.'
+        : 'Nomor urut otomatis per divisi, dipakai saat PDF dibuat. Bisa diganti manual.'}
+    </small>
+  `;
+
+}
+
+
+/* Nomor yang tidak diubah dikirim kosong agar server memberi nomor urut resmi. */
+function tmNumberValue(id) {
+
+  const input = byId(id);
+
+  if (!input) return '';
+
+  const value = input.value.replace(/\s+/g, ' ').trim();
+
+  return value && value === (input.dataset.autoNumber || '') ? '' : value;
+
+}
+
+
+function tmNumberUsed(id, workId, kind, number) {
+
+  if (!number) return;
+
+  const input = byId(id);
+
+  if (input) {
+    input.value = number;
+    input.dataset.autoNumber = '';
+  }
+
+  const detail = wkState.detail;
+
+  if (detail && detail.work && detail.work.id === workId) {
+    detail.work.docNumbers = { ...(detail.work.docNumbers || {}), [kind]: { number: number, fixed: true } };
+  }
+
+}
+
+
+/* Pilihan lokasi dari master data (Lokasi Tim & Lokasi Pribadi aktif). */
+function tmLocationDatalist(id) {
+
+  const list = ((typeof wkState !== 'undefined' && wkState.data && wkState.data.locations) || [])
+    .filter(item => item.active !== false && item.approval !== 'Menunggu' && item.approval !== 'Ditolak')
+    .map(item => item.name);
+
+  const units = Array.from(new Set(list.filter(Boolean))).sort((a, b) => a.localeCompare(b));
+
+  return `<datalist id="${id}">${units.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>`;
 
 }
 
@@ -18571,6 +18944,7 @@ async function tmGenerateSppd(workId) {
   const form = byId('tmSppdFormEl');
 
   const options = {
+    number: tmNumberValue('tmSppdNumber'),
     issuerId: value('tmSppdIssuer'),
     memberKeys: form ? Array.from(form.querySelectorAll('[data-sppd-member]'))
       .filter(input => input.checked).map(input => input.dataset.sppdMember) : undefined,
@@ -18587,6 +18961,8 @@ async function tmGenerateSppd(workId) {
   };
 
   const result = await callServer('getSuratTugas', workId, options);
+
+  tmNumberUsed('tmSppdNumber', workId, 'ST', result.number);
 
   tmDownload(result.base64, result.name, 'application/pdf');
 
@@ -18664,15 +19040,27 @@ function tmBaForm(detail) {
 
     <form id="tmBaForm" data-id="${escapeHtml(w.id)}" style="margin-top:10px">
 
-            <label class="wt-label" for="tmBaNumber">Nomor Berita Acara (opsional)</label>
-      <input class="wt-input" id="tmBaNumber" maxlength="80" placeholder="mis. 001/BA/ULTG/XII/2026">
+      ${tmNumberField('tmBaNumber', 'Nomor Berita Acara', (w.docNumbers || {}).BA)}
 
       <label class="wt-label" for="tmBaPelaksana" style="margin-top:8px">Pelaksana</label>
       <input class="wt-input" id="tmBaPelaksana" maxlength="120"
         value="${escapeHtml([w.divisiName, w.unitName || w.unit].filter(Boolean).join(' '))}" placeholder="mis. HarGI ULTG Purwokerto">
 
-      <label class="wt-label" for="tmBaGi" style="margin-top:8px">Gardu Induk (opsional)</label>
-      <input class="wt-input" id="tmBaGi" maxlength="120" placeholder="mis. GI 150 kV Rawalo">
+      ${tmLocationDatalist('tmBaLocNames')}
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <div style="flex:1;min-width:160px">
+          <label class="wt-label" for="tmBaLokasi">Lokasi</label>
+          <input class="wt-input" id="tmBaLokasi" maxlength="120" list="tmBaLocNames"
+            value="${escapeHtml(w.baLokasi || (w.location !== 'Tanpa lokasi' ? w.location : '') || '')}" placeholder="Pilih dari master lokasi">
+        </div>
+        <div style="flex:1;min-width:160px">
+          <label class="wt-label" for="tmBaGi">Gardu Induk (opsional)</label>
+          <input class="wt-input" id="tmBaGi" maxlength="120" list="tmBaLocNames"
+            value="${escapeHtml(w.baGi || '')}" placeholder="mis. GI 150 kV Rawalo">
+        </div>
+      </div>
+      <small class="text-secondary">Lokasi otomatis dari lokasi pekerjaan di master data. Bisa dipilih ulang dari daftar lokasi.</small>
 
       <h4 style="margin:14px 0 6px">Dokumentasi foto (${photos.length})</h4>
       ${photos.length ? `
@@ -18779,7 +19167,9 @@ async function tmGenerateBa(workId) {
 
   if (form) {
 
-        options.number = byId('tmBaNumber').value;
+        options.number = tmNumberValue('tmBaNumber');
+
+    options.lokasi = (byId('tmBaLokasi') || {}).value || '';
 
     options.pelaksana = (byId('tmBaPelaksana') || {}).value || '';
 
@@ -18806,6 +19196,8 @@ async function tmGenerateBa(workId) {
   }
 
   const result = await callServer('getBeritaAcara', workId, options);
+
+  tmNumberUsed('tmBaNumber', workId, 'BA', result.number);
 
   if (!files.length) {
     tmDownload(result.base64, result.name, 'application/pdf');
