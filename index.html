@@ -6459,6 +6459,132 @@ console.log('[WorkTrack] FormGuard loaded');
      DASHBOARD PAGE
   ======================================== */
 
+  /*
+   * DASHBOARD DI HP: BAGIAN BISA DILIPAT
+   * Ketuk judul bagian untuk membuka/menutup. Bagian panjang (beban kerja,
+   * wellbeing, kategori, ringkasan) terlipat saat pertama dibuka; pilihan
+   * pengguna diingat di perangkat. Kartu angka cukup 4, sisanya lewat tombol.
+   */
+  const DB_FOLD_KEY = 'wt-dash-fold';
+
+  const DB_FOLD_DEFAULT = ['Beban Kerja Pegawai', 'Wellbeing Pegawai', 'Pekerjaan per Kategori', 'Ringkasan Kinerja'];
+
+  let dbStatsAll = false;
+
+  function dbFoldSaved_() {
+
+    try { return JSON.parse(localStorage.getItem(DB_FOLD_KEY) || '{}') || {}; } catch (error) { return {}; }
+
+  }
+
+  function dbFoldApply_() {
+
+    if (state.currentPage !== 'dashboard' || !window.matchMedia('(max-width: 600px)').matches) return;
+
+    const main = byId('mainContent');
+
+    if (!main) return;
+
+    const saved = dbFoldSaved_();
+
+    main.querySelectorAll('section.wt-card').forEach(section => {
+
+      if (section.dataset.fold) return;
+
+      const head = section.querySelector(':scope > .section-header');
+
+      const title = head && head.querySelector('h3');
+
+      if (!title) return;
+
+      const key = title.textContent.split('·')[0].trim();
+
+      section.dataset.fold = key;
+
+      section.classList.add('db-foldable');
+
+      head.classList.add('db-fold-head');
+
+      head.setAttribute('role', 'button');
+
+      head.setAttribute('tabindex', '0');
+
+      const folded = key in saved ? !!saved[key] : DB_FOLD_DEFAULT.includes(key);
+
+      section.classList.toggle('db-folded', folded);
+
+      head.setAttribute('aria-expanded', folded ? 'false' : 'true');
+
+    });
+
+    const grid = main.querySelector('.stats-grid');
+
+    if (grid && !grid.dataset.fold && grid.children.length > 4) {
+
+      grid.dataset.fold = '1';
+
+      grid.classList.toggle('db-stats-short', !dbStatsAll);
+
+      grid.insertAdjacentHTML('afterend', `
+        <button type="button" class="db-stats-more" data-db-stats-more>
+          ${dbStatsAll ? 'Ringkas angka' : 'Lihat semua angka (' + grid.children.length + ')'}
+        </button>`);
+
+    }
+
+  }
+
+  document.addEventListener('click', event => {
+
+    const more = event.target.closest && event.target.closest('[data-db-stats-more]');
+
+    if (more) {
+      const grid = byId('mainContent').querySelector('.stats-grid');
+      dbStatsAll = !dbStatsAll;
+      if (grid) grid.classList.toggle('db-stats-short', !dbStatsAll);
+      more.textContent = dbStatsAll ? 'Ringkas angka' : 'Lihat semua angka (' + (grid ? grid.children.length : '') + ')';
+      return;
+    }
+
+    const head = event.target.closest && event.target.closest('.db-fold-head');
+
+    if (!head || event.target.closest('button, a, select, input')) return;
+
+    const section = head.closest('.db-foldable');
+
+    const folded = !section.classList.contains('db-folded');
+
+    section.classList.toggle('db-folded', folded);
+
+    head.setAttribute('aria-expanded', folded ? 'false' : 'true');
+
+    const saved = dbFoldSaved_();
+
+    saved[section.dataset.fold] = folded;
+
+    try { localStorage.setItem(DB_FOLD_KEY, JSON.stringify(saved)); } catch (error) { /* abaikan */ }
+
+  });
+
+  document.addEventListener('keydown', event => {
+
+    if ((event.key === 'Enter' || event.key === ' ') && event.target.classList && event.target.classList.contains('db-fold-head')) {
+      event.preventDefault();
+      event.target.click();
+    }
+
+  });
+
+  /* Bagian dashboard dirender bertahap: terapkan lipatan setiap isi berubah. */
+  document.addEventListener('DOMContentLoaded', () => {
+
+    const main = byId('mainContent');
+
+    if (main && window.MutationObserver) new MutationObserver(() => dbFoldApply_()).observe(main, { childList: true, subtree: true });
+
+  });
+
+
   /* Dashboard: tandai reminder selesai (hari ini) dengan satu ketukan. */
   document.addEventListener('click', async event => {
 
@@ -12769,7 +12895,7 @@ function renderWKPage() {
               .filter(item => f.type !== 'Tim' || !!item.wo)
               .map(item =>
 
-              wkOption(item.id,item.name,f.category)
+              wkOption(item.id,item.name + (item.wo ? ' (WO Tim)' : ''),f.category)
 
             ).join('')}
 
@@ -13304,6 +13430,12 @@ function renderWKCard(work) {
           </button>
         ` : ''}
 
+        <button class="icon-button"
+          data-wk="copy" data-id="${id}"
+          title="Duplikat pekerjaan"
+          aria-label="Duplikat pekerjaan">
+          <i data-lucide="copy"></i>
+        </button>
         ${tmAccess(work).delete ? `
           <button class="icon-button wk-danger"
             data-wk="delete" data-id="${id}"
@@ -13388,11 +13520,25 @@ function wkFormActions(label = 'Simpan Pekerjaan') {
    CREATE / EDIT WORK FORM
 ========================================== */
 
-function openWKForm(id = '') {
+function openWKForm(id = '', copyId = '') {
 
   const data = wkState.data;
 
   if (!data) return;
+
+  // Duplikat: form tambah terisi dari pekerjaan lain (tanpa tanggal & progress).
+  const copySource = !id && copyId ? data.works.find(item => item.id === copyId) : null;
+
+  if (copySource && copySource.descriptionCut) {
+    callServer('getWorkDetail', copyId)
+      .then(detail => {
+        copySource.description = String((detail && detail.work && detail.work.description) || copySource.description);
+        copySource.descriptionCut = false;
+        openWKForm('', copyId);
+      })
+      .catch(error => showToast(error.message, 'error'));
+    return;
+  }
 
   const existing = id
 
@@ -13445,13 +13591,13 @@ function openWKForm(id = '') {
 
     id: '',
 
-    name: '',
+    name: copySource ? copySource.name : '',
 
-    description: '',
+    description: copySource ? String(copySource.description || '') : '',
 
-    categoryId: '',
+    categoryId: copySource ? copySource.categoryId || '' : '',
 
-    locationId: '',
+    locationId: copySource ? copySource.locationId || '' : '',
 
     inputType: 'Today',
 
@@ -13601,7 +13747,7 @@ function openWKForm(id = '') {
 
                 item.id,
 
-                item.name + (item.active ? '' : ' (Nonaktif)'),
+                item.name + (item.wo ? ' (WO Tim)' : '') + (item.active ? '' : ' (Nonaktif)'),
 
                 work.categoryId
 
@@ -13940,7 +14086,7 @@ function openWKForm(id = '') {
 
   wkUpdateDateField(existing);
 
-  if (!existing && byId('wkWorkForm')) {
+  if (!existing && !copySource && byId('wkWorkForm')) {
     byId('wkWorkForm').dataset.locPreset = wkLocMyChain(locations).join(',');
   }
 
@@ -13948,6 +14094,96 @@ function openWKForm(id = '') {
 
   wkRenderLocOptions(byId('wkWorkForm'));
 
+  if (copySource) wkDuplicateFill(copySource);
+
+}
+
+
+/* ==========================================
+   DUPLIKAT PEKERJAAN
+   Jenis, tim, kategori, lokasi & daftar task disalin. Tanggal mengikuti
+   pilihan baru (default Hari Ini), progress dimulai dari 0.
+========================================== */
+function wkCopyType(work) {
+  if (!tmIsTeam(work)) return 'Pribadi';
+  if (work.noTeam) return 'Divisi';
+  if (work.wellbeing) return 'Wellbeing';
+  if (work.noHo) return 'DivisiTim';
+  if (work.noSupervisor) return 'TimNoWp';
+  return 'Tim';
+}
+
+async function wkDuplicateFill(source) {
+  const form = byId('wkWorkForm');
+  if (!form) return;
+  const fire = el => el && el.dispatchEvent(new Event('change', { bubbles: true }));
+  const sppd = form.querySelector('#wkSppd');
+  if (sppd && !!source.sppd !== sppd.checked && !tmIsTeam(source)) { sppd.checked = !!source.sppd; fire(sppd); }
+  const reminder = form.querySelector('[name="reminder"]');
+  if (reminder) reminder.checked = !!source.reminder;
+
+  // Jenis pekerjaan & tim.
+  const type = wkCopyType(source);
+  const radio = form.querySelector('input[name="workType"][value="' + type + '"]');
+  if (type !== 'Pribadi' && !radio) {
+    showToast('Jenis pekerjaan asal tidak bisa Anda buat; disalin sebagai Pribadi.', 'error');
+  }
+  if (radio && !radio.checked) { radio.checked = true; fire(radio); }
+  if (radio && type !== 'Pribadi') {
+    const members = (source.team || []).filter(item => item.approval !== 'Ditolak');
+    const outage = form.querySelector('input[name="tmOutage"][value="' + (source.outage || '') + '"]');
+    if (outage) { outage.checked = true; fire(outage); }
+    ['PP', 'PK3', 'PM'].forEach(role => {
+      const member = members.find(item => String(item.role).toUpperCase() === role);
+      const row = form.querySelector('[data-tm-row="' + role + '"]');
+      if (!member || !row) return;
+      const select = row.querySelector('[data-tm-user]');
+      if (member.userId && select.querySelector('option[value="' + member.userId + '"]')) select.value = member.userId;
+      else if (member.name) { select.value = '__manual'; const name = row.querySelector('[data-tm-name]'); name.hidden = false; name.value = member.name; }
+      const box = row.querySelector('[data-tm-member-sppd]');
+      if (box) box.checked = !!member.sppd;
+      fire(select);
+    });
+    const addRows = (role, listId) => {
+      const list = byId(listId);
+      if (!list) return;
+      members.filter(item => String(item.role).toUpperCase() === role)
+        .forEach(item => list.insertAdjacentHTML('beforeend', tmMemberRow(role, item, true)));
+    };
+    addRows('PERSONIL', 'tmPersonilList');
+    addRows('HO', 'tmHoList');
+    const ho = byId('tmHoCount');
+    if (ho) ho.value = Number(source.hoCount || 0);
+    const transport = byId('tmTransportFields');
+    if (transport && members.some(item => item.sppd)) {
+      transport.hidden = false;
+      const pick = form.querySelector('input[name="tmTransport"][value="' + (source.sppdTransport || 'Kendaraan Dinas') + '"]');
+      if (pick) pick.checked = true;
+    }
+    refreshIcons();
+  }
+
+  // Kategori setelah jenis dipilih (daftar kategori menyesuaikan jenis).
+  const category = form.querySelector('[name="categoryId"]');
+  if (category && source.categoryId && category.querySelector('option[value="' + source.categoryId + '"]')) {
+    category.value = source.categoryId;
+    fire(category);
+  }
+
+  // Daftar task dari pekerjaan asal (task sistem SPPD tidak disalin).
+  try {
+    const detail = wkDetailCached(source.id) || await wkDetailFetch(source.id);
+    if (!byId('wkWorkForm') || byId('wkWorkForm') !== form) return;
+    const tasks = (detail.tasks || []).filter(task => !task.system)
+      .sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+    if (tasks.length && !wkState.taskDraft.length) {
+      wkState.taskDraft = tasks.map(task => task.name);
+      wkState.taskNotes = tasks.map(task => task.note || '');
+      renderWKTaskEditor();
+    }
+  } catch (error) {
+    showToast('Daftar task tidak bisa disalin: ' + error.message, 'error');
+  }
 }
 
 
@@ -14718,6 +14954,7 @@ if (typeof apiFollowHooks !== 'undefined') {
     const overlay = byId('modalOverlay');
     if (!detail || !detail.work || !overlay || overlay.hidden || !['works', 'sppd'].includes(state.currentPage)) return [];
     // Hanya saat detail atau form task pekerjaan itu yang terbuka.
+    if (byId('wkWorkForm') || byId('wkConfirmForm')) return [];
     if (!byId('modalBody').querySelector('#tkPanel, [id^="tk"], [id^="tm"]')) return [];
     return [['getTaskEditorData', [detail.work.id]]];
   });
@@ -15086,6 +15323,13 @@ function renderWKDetail(detail) {
 
       <div class="wk-detail-actions">
 
+        <button type="button" class="wt-btn wt-btn-outline"
+          data-wk="copy" data-id="${id}">
+          <i data-lucide="copy"></i>
+          Duplikat
+        </button>
+
+
         ${['Planned','On Progress','On Hold']
 
           .includes(w.status)
@@ -15293,9 +15537,11 @@ document.addEventListener('click', event => {
 
 
     case 'edit':
-
       openWKForm(id);
-
+      break;
+    case 'copy':
+      closeModal();
+      openWKForm('', id);
       break;
 
 
@@ -17696,7 +17942,7 @@ document.addEventListener('click', event => {
 
         case 'uncheck':
 
-      // Checklist diubah dulu di perangkat, disimpan lewat tombol Simpan.
+      // Checklist diubah dulu di perangkat, lalu tersinkron otomatis.
       tmDraftToggle(taskId, false);
 
       break;
@@ -18069,6 +18315,15 @@ document.addEventListener('submit', async event => {
   .wk-info-fold[open] > summary::after { transform: rotate(180deg); }
   .wk-info-fold > .wk-info-body { display: grid; gap: 14px; padding: 0 14px 14px; }
   .wk-card[data-wk-open] { cursor: pointer; }
+  /* Dashboard di HP: bagian bisa dilipat, kartu angka ringkas. */
+  .db-fold-head { cursor: pointer; user-select: none; }
+  .db-folded > .db-fold-head { margin-bottom: 0; }
+  .db-folded > :not(.db-fold-head) { display: none !important; }
+  .db-fold-head h3::after { content: ' \25BE'; font-size: .8em; color: var(--text-secondary); }
+  .db-folded .db-fold-head h3::after { content: ' \25B8'; }
+  .db-stats-short > :nth-child(n+5) { display: none; }
+  .db-stats-more { display: block; width: 100%; margin: -4px 0 16px; padding: 8px; border: 1px dashed var(--border);
+    border-radius: 10px; background: transparent; color: var(--primary, #0F766E); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 </style>
 
 <script>
@@ -18221,9 +18476,90 @@ function tmDraftToggle(taskId, checked) {
   else draft.checks.set(taskId, checked);
 
   draft.closeWarned = false;
-
   tmDraftRerender();
+  // Centang langsung tersinkron (tanpa tekan Simpan), ditunda sebentar
+  // agar beberapa centang beruntun terkirim sekali jalan.
+  tmAutoSyncSoon(detail.work.id);
+}
 
+
+/* ==========================================
+   SINKRON OTOMATIS CHECKLIST
+========================================== */
+const tmAuto = { timer: null, workId: '', running: false, again: false };
+
+function tmAutoSyncSoon(workId) {
+  clearTimeout(tmAuto.timer);
+  tmAuto.workId = workId;
+  tmAuto.timer = setTimeout(() => tmAutoSync(workId), 1200);
+}
+
+async function tmAutoSync(workId) {
+  if (tmAuto.running || tmState.busy) { tmAuto.again = true; return; }
+  const draft = tmDrafts.get(workId);
+  if (!draft || !tmDraftCount(workId)) return;
+  const detail = wkState.detail;
+  const taskName = id => ((detail && detail.tasks || []).find(item => item.id === id) || {}).name || '';
+  const sent = {
+    checks: Array.from(draft.checks),
+    photos: draft.photos.slice(),
+    docs: draft.docs.slice(),
+    wp: draft.wp
+  };
+  const payload = {
+    workId: workId,
+    checks: sent.checks.map(([taskId, checked]) => ({ taskId: taskId, checked: checked })),
+    photos: sent.photos.map(photo => ({ taskId: photo.taskId, taskName: taskName(photo.taskId), dataUrl: photo.dataUrl })),
+    docs: sent.docs.map(doc => ({ name: doc.name, dataUrl: doc.dataUrl })),
+    wp: sent.wp ? { name: sent.wp.name, dataUrl: sent.wp.dataUrl } : null
+  };
+  tmAuto.running = true;
+  tmState.busy = true;
+  const info = byId('tmSaveInfo');
+  if (info) info.textContent = 'Menyimpan otomatis...';
+  try {
+    const result = await callServer('saveWorkProgress', payload);
+    // Hapus hanya yang sudah terkirim; centang baru selama menyimpan tetap antre.
+    sent.checks.forEach(([taskId, checked]) => {
+      if (draft.checks.get(taskId) === checked) draft.checks.delete(taskId);
+    });
+    draft.photos = draft.photos.filter(photo => sent.photos.indexOf(photo) < 0);
+    draft.docs = draft.docs.filter(doc => sent.docs.indexOf(doc) < 0);
+    if (draft.wp === sent.wp) draft.wp = null;
+    if (!tmDraftCount(workId)) tmDrafts.delete(workId);
+    if (!result.saved && !(result.notices || []).length) {
+      // tidak ada perubahan
+    }
+    (result.notices || []).forEach(text => showToast(text, 'error'));
+  } catch (error) {
+    showToast('Centang belum tersimpan: ' + error.message, 'error');
+  } finally {
+    tmAuto.running = false;
+    tmState.busy = false;
+  }
+  await tmAutoRefresh(workId);
+  if (tmAuto.again) {
+    tmAuto.again = false;
+    if (tmDraftCount(workId)) tmAutoSyncSoon(workId);
+  }
+}
+
+/* Perbarui detail (data ikut terkirim bersama simpan) tanpa melompat posisi. */
+async function tmAutoRefresh(workId) {
+  if (['works', 'sppd'].includes(state.currentPage)) renderWorkManagement().catch(() => {});
+  try {
+    const fresh = await callServer('getTaskEditorData', workId);
+    if (!wkState.detail || !wkState.detail.work || wkState.detail.work.id !== workId) return;
+    wkState.detail = fresh;
+    if (byId('modalOverlay').hidden || !byId('tkPanel')) return;
+    if (byId('tmBaForm') || byId('tmSppdFormEl')) return;
+    const box = typeof tkModalScroller === 'function' ? tkModalScroller() : null;
+    const top = box ? box.scrollTop : 0;
+    renderWKDetail(fresh);
+    if (box) box.scrollTop = top;
+  } catch (error) {
+    tmDraftRerender();
+  }
 }
 
 
@@ -18368,6 +18704,14 @@ function tmDraftClose(button) {
   const workId = button.dataset.id;
 
   const draft = tmDrafts.get(workId);
+
+  // Hanya centang yang belum terkirim: kirim sekarang di latar, lalu tutup.
+  if (draft && tmDraftCount(workId) && !draft.photos.length && !draft.docs.length && !draft.wp) {
+    clearTimeout(tmAuto.timer);
+    tmAutoSync(workId);
+    closeModal();
+    return;
+  }
 
   if (draft && tmDraftCount(workId) && !draft.closeWarned) {
     draft.closeWarned = true;
