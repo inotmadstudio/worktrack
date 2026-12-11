@@ -13823,6 +13823,11 @@ function openWKForm(id = '', copyId = '') {
 
           </select>
 
+          <button type="button" class="wt-btn wt-btn-outline wk-loc-type" data-wk="loc-type"
+            style="margin-top:8px">
+            ✎ Lokasi tidak ada di daftar? Ketik sendiri
+          </button>
+
           <div class="wk-loc-new" hidden>
 
             <input class="wt-input" name="newLocation" maxlength="150"
@@ -14556,6 +14561,10 @@ function wkToggleNewLocation(form) {
   const show = select.value === '__new__';
 
   box.hidden = !show;
+
+  const typeButton = form.querySelector('.wk-loc-type');
+
+  if (typeButton) typeButton.hidden = show;
 
   const input = box.querySelector('[name="newLocation"]');
 
@@ -15534,6 +15543,30 @@ document.addEventListener('click', event => {
       renderWorkManagement();
 
       break;
+
+
+    case 'loc-type': {
+
+      // Ketik lokasi sendiri tanpa harus membuka daftar lokasi.
+      const form = button.closest('form');
+
+      const select = form && form.querySelector('[name="locationId"]');
+
+      if (!select) break;
+
+      if (!Array.from(select.options).some(item => item.value === '__new__')) {
+        select.insertAdjacentHTML('beforeend', '<option value="__new__">✎ Ketik lokasi sendiri...</option>');
+      }
+
+      select.value = '__new__';
+
+      wkToggleNewLocation(form);
+
+      form.querySelector('[name="newLocation"]')?.focus();
+
+      break;
+
+    }
 
 
     case 'status-filter': {
