@@ -5515,6 +5515,77 @@ console.log('[WorkTrack] FormGuard loaded');
 
   let apiMutation = { page: '', at: 0 };
 
+  /* Naik setiap ada aksi (simpan/hapus): data yang diminta sebelumnya dianggap lama. */
+  let apiGen = 0;
+
+  /* Data halaman yang dipakai per menu, untuk dikirim balik bersama hasil aksi. */
+  const apiPageKeys = new Map();
+
+  /* Data lanjutan (mis. detail pekerjaan) yang ikut terkirim bersama hasil aksi. */
+  const apiPrefetched = new Map();
+
+  const API_PREFETCH_MS = 20000;
+
+  /* Aksi latar yang tidak perlu membawa data halaman. */
+  const API_NO_FOLLOW_FNS = ['markNotificationsRead'];
+
+  let apiFollowOff = false;
+
+  /* Tambahan data lanjutan dari modul lain (mis. detail pekerjaan yang terbuka). */
+  const apiFollowHooks = [];
+
+  function apiRememberPageKey_(key) {
+
+    const page = state.currentPage;
+
+    if (!page) return;
+
+    const keys = (apiPageKeys.get(page) || []).filter(item => item !== key);
+
+    keys.unshift(key);
+
+    apiPageKeys.set(page, keys.slice(0, 2));
+
+  }
+
+  function apiFollowList_(functionName) {
+
+    if (apiFollowOff || API_NO_FOLLOW_FNS.includes(functionName)) return [];
+
+    const list = [];
+
+    const add = (fn, args) => {
+      if (!fn || list.length >= 3) return;
+      if (list.some(item => item.fn === fn && JSON.stringify(item.args) === JSON.stringify(args))) return;
+      list.push({ fn: fn, args: args || [] });
+    };
+
+    apiFollowHooks.forEach(hook => {
+      try { (hook() || []).forEach(item => add(item[0], item[1])); } catch (error) { /* abaikan */ }
+    });
+
+    (apiPageKeys.get(state.currentPage) || []).forEach(key => {
+      const at = key.indexOf('|');
+      try { add(key.slice(0, at), JSON.parse(key.slice(at + 1))); } catch (error) { /* abaikan */ }
+    });
+
+    return list;
+
+  }
+
+  /* Aksi tanpa membawa data halaman (mis. simpan beruntun di antrean). */
+  function callServerNoFollow(functionName, ...args) {
+
+    apiFollowOff = true;
+
+    try {
+      return callServer(functionName, ...args);
+    } finally {
+      apiFollowOff = false;
+    }
+
+  }
+
 
   /*
    * CACHE DI PERANGKAT
@@ -5645,18 +5716,26 @@ console.log('[WorkTrack] FormGuard loaded');
 
   function apiFetch_(key, functionName, args) {
 
-    if (apiInflight.has(key)) return apiInflight.get(key);
+    const running = apiInflight.get(key);
+
+    // Permintaan yang dimulai sebelum aksi terakhir membawa data lama: jangan dipakai.
+    if (running && running.gen === apiGen) return running.promise;
 
     const owner = apiCacheOwner;
 
+    const gen = apiGen;
+
     const promise = callServerRaw_(functionName, args)
       .then(data => {
-        if (owner === apiCacheOwner) apiCachePut_(key, data);
+        if (owner === apiCacheOwner && gen === apiGen) apiCachePut_(key, data);
         return data;
       })
-      .finally(() => apiInflight.delete(key));
+      .finally(() => {
+        const item = apiInflight.get(key);
+        if (item && item.promise === promise) apiInflight.delete(key);
+      });
 
-    apiInflight.set(key, promise);
+    apiInflight.set(key, { promise: promise, gen: gen });
 
     return promise;
 
@@ -5744,21 +5823,52 @@ console.log('[WorkTrack] FormGuard loaded');
 
     if (!API_CACHE_FNS.includes(functionName)) {
 
-      const result = await callServerRaw_(functionName, args);
-
       // Pengambilan data (get...) tidak mengubah apa pun.
-      if (/^get/.test(functionName)) return result;
+      if (/^get/.test(functionName)) {
+
+        const key = functionName + '|' + JSON.stringify(args);
+
+        const ready = apiPrefetched.get(key);
+
+        apiPrefetched.delete(key);
+
+        if (ready && ready.gen === apiGen && Date.now() - ready.at < API_PREFETCH_MS) {
+          return apiClone_(ready.data);
+        }
+
+        return callServerRaw_(functionName, args);
+
+      }
+
+      const follow = apiFollowList_(functionName);
+
+      const response = await callServerRaw_(functionName, args, follow);
 
       // Aksi berhasil: semua data halaman dianggap usang.
+      apiGen++;
+
+      apiPrefetched.clear();
+
       apiCache.forEach(entry => { entry.dirty = true; });
 
       apiMutation = { page: state.currentPage, at: Date.now() };
 
-      return result;
+      if (!response || response.__then !== 1) return response;
+
+      // Data halaman terbaru ikut terkirim: tidak perlu memuat ulang.
+      (response.then || []).forEach(item => {
+        const key = item.fn + '|' + JSON.stringify(item.args || []);
+        if (API_CACHE_FNS.includes(item.fn)) apiCachePut_(key, item.data);
+        else apiPrefetched.set(key, { data: item.data, at: Date.now(), gen: apiGen });
+      });
+
+      return response.result;
 
     }
 
     const key = functionName + '|' + JSON.stringify(args);
+
+    apiRememberPageKey_(key);
 
     const entry = apiCache.get(key);
 
@@ -5780,14 +5890,28 @@ console.log('[WorkTrack] FormGuard loaded');
   }
 
 
-  async function callServerRaw_(functionName, args) {
+  async function callServerRaw_(functionName, args, follow) {
 
     try {
 
-      return apiUnpack_(await runServer_(
+      const opts = { pack: 1 };
+
+      if (follow && follow.length) opts.then = follow;
+
+      const data = await runServer_(
         'api',
-        [getSessionToken(), functionName, args, { pack: 1 }]
-      ));
+        [getSessionToken(), functionName, args, opts]
+      );
+
+      if (data && data.__then === 1) {
+        return {
+          __then: 1,
+          result: apiUnpack_(data.result),
+          then: (data.then || []).map(item => ({ fn: item.fn, args: item.args, data: apiUnpack_(item.data) }))
+        };
+      }
+
+      return apiUnpack_(data);
 
     } catch (error) {
 
@@ -5957,7 +6081,7 @@ console.log('[WorkTrack] FormGuard loaded');
 
         // Tampil langsung dari data terakhir di perangkat, lalu perbarui di latar.
         if (cachedDash) { cachedDash.dirty = false; cachedDash.at = Date.now(); }
-        else apiInflight.set(dashKey, dashCall.finally(() => apiInflight.delete(dashKey)));
+        else apiInflight.set(dashKey, { promise: dashCall.finally(() => apiInflight.delete(dashKey)), gen: apiGen });
 
         const cached = apiClone_(cachedInit.data);
 
@@ -5979,7 +6103,7 @@ console.log('[WorkTrack] FormGuard loaded');
 
       }
 
-      apiInflight.set(dashKey, dashCall.finally(() => apiInflight.delete(dashKey)));
+      apiInflight.set(dashKey, { promise: dashCall.finally(() => apiInflight.delete(dashKey)), gen: apiGen });
 
       const result = await initCall;
 
@@ -6334,6 +6458,31 @@ console.log('[WorkTrack] FormGuard loaded');
   /* ========================================
      DASHBOARD PAGE
   ======================================== */
+
+  /* Dashboard: tandai reminder selesai (hari ini) dengan satu ketukan. */
+  document.addEventListener('click', async event => {
+
+    const button = event.target.closest && event.target.closest('[data-db-rm-done]');
+
+    if (!button || button.disabled) return;
+
+    button.disabled = true;
+
+    button.textContent = 'Menyimpan...';
+
+    try {
+      const result = await callServer('setReminderLogStatus', {
+        logId: button.dataset.dbRmDone, action: 'complete', note: ''
+      });
+      showToast(result.message);
+    } catch (error) {
+      showToast(error.message, 'error');
+    }
+
+    if (state.currentPage === 'dashboard') renderDashboard();
+
+  });
+
 
   function renderDashboard() {
 
@@ -7264,11 +7413,18 @@ console.log('[WorkTrack] FormGuard loaded');
 
           </div>
 
-          <span class="wt-badge wt-reminder">
-
-            ${status}
-
-          </span>
+          ${item.logId && ['Pending', 'Missed'].includes(item.status) ? `
+            <button type="button" class="wt-btn wt-btn-primary db-rm-done"
+              data-db-rm-done="${escapeHtml(item.logId)}"
+              title="Tandai selesai hari ini">
+              <i data-lucide="check"></i>
+              Selesai
+            </button>
+          ` : `
+            <span class="wt-badge wt-reminder">
+              ${status}
+            </span>
+          `}
 
         </div>
 
@@ -12200,6 +12356,9 @@ const wkState = {
 
   data: null,
 
+  // Info pekerjaan di detail: terbuka di laptop, terlipat di HP.
+  infoOpen: window.innerWidth > 760,
+
   detail: null,
 
   loading: false,
@@ -12888,7 +13047,7 @@ function renderWKList() {
 
   const cards = [
 
-    ['Total Pekerjaan', works.length,
+    ['Total', works.length,
       'briefcase-business', '#0F766E'],
 
     ['Dikerjakan',
@@ -12998,7 +13157,7 @@ function renderWKCard(work) {
 
   return `
 
-    <article class="wk-card">
+    <article class="wk-card" data-wk-open="${id}">
 
 
       <div class="wk-card-top">
@@ -14511,71 +14670,112 @@ function renderWKTaskEditor() {
    WORK DETAIL
 ========================================== */
 
+/*
+ * DETAIL PEKERJAAN CEPAT
+ * Detail yang pernah dibuka disimpan di memori: saat dibuka lagi langsung
+ * tampil, lalu diperbarui di latar. Detail juga mulai dimuat saat kartu
+ * ditekan (sebelum jari diangkat).
+ */
+const wkDetailCache = new Map();
+
+const wkDetailLoading = new Map();
+
+function wkDetailRemember(detail) {
+  if (!detail || !detail.work || !detail.work.id) return;
+  wkDetailCache.delete(detail.work.id);
+  wkDetailCache.set(detail.work.id, { text: JSON.stringify(detail), owner: getSessionToken() });
+  while (wkDetailCache.size > 40) wkDetailCache.delete(wkDetailCache.keys().next().value);
+}
+
+function wkDetailCached(id) {
+  const item = wkDetailCache.get(id);
+  if (!item || item.owner !== getSessionToken()) return null;
+  return JSON.parse(item.text);
+}
+
+function wkDetailFetch(id) {
+  if (wkDetailLoading.has(id)) return wkDetailLoading.get(id);
+  const promise = callServer('getTaskEditorData', id)
+    .then(detail => { wkDetailRemember(detail); return detail; })
+    .finally(() => wkDetailLoading.delete(id));
+  wkDetailLoading.set(id, promise);
+  return promise;
+}
+
+/* Mulai muat detail saat kartu/tombol detail ditekan. */
+document.addEventListener('pointerdown', event => {
+  const card = event.target.closest && event.target.closest('[data-wk-open], [data-wk="detail"]');
+  if (!card || !['works', 'sppd'].includes(state.currentPage)) return;
+  if (event.target.closest('[data-wk="edit"], [data-wk="delete"]')) return;
+  const id = card.dataset.wkOpen || card.dataset.id;
+  if (id && !wkDetailLoading.has(id)) wkDetailFetch(id).catch(() => {});
+}, { passive: true });
+
+/* Detail yang terbuka ikut diperbarui bersama hasil simpan (sekali jalan). */
+if (typeof apiFollowHooks !== 'undefined') {
+  apiFollowHooks.push(() => {
+    const detail = wkState.detail;
+    const overlay = byId('modalOverlay');
+    if (!detail || !detail.work || !overlay || overlay.hidden || !['works', 'sppd'].includes(state.currentPage)) return [];
+    // Hanya saat detail atau form task pekerjaan itu yang terbuka.
+    if (!byId('modalBody').querySelector('#tkPanel, [id^="tk"], [id^="tm"]')) return [];
+    return [['getTaskEditorData', [detail.work.id]]];
+  });
+}
+
 async function openWKDetail(id) {
-
-  wkOpenModal('Detail Pekerjaan', `
-
-    <div class="empty-state">
-
-      <div class="spinner"></div>
-
-      <p>Memuat detail...</p>
-
-    </div>
-
-  `);
-
-
-  const requestId = wkState.detailRequestId;
-
-
-  try {
-
-    const detail = await callServer(
-
-      'getTaskEditorData', id
-
-    );
-
-    if (
-
-      byId('modalOverlay').hidden ||
-
-      requestId !== wkState.detailRequestId ||
-
-      !['works','sppd'].includes(state.currentPage)
-
-    ) return;
-
-
-    wkState.detail = detail;
-
-    renderWKDetail(detail);
-
-
-  } catch (error) {
-
-    if (
-
-      byId('modalOverlay').hidden ||
-
-      requestId !== wkState.detailRequestId
-
-    ) return;
-
-
-    byId('modalBody').innerHTML = `
-
-      <p class="wk-error">
-
-        ${escapeHtml(error.message)}
-
-      </p>
-
-    `;
-
+  const cached = wkDetailCached(id);
+  if (cached) {
+    wkOpenModal('Detail Pekerjaan', '');
+    wkState.detail = cached;
+    renderWKDetail(cached);
+  } else {
+    wkOpenModal('Detail Pekerjaan', `
+      <div class="empty-state">
+        <div class="spinner"></div>
+        <p>Memuat detail...</p>
+      </div>
+    `);
   }
-
+  const requestId = wkState.detailRequestId;
+  const shownText = cached ? JSON.stringify(cached) : '';
+  try {
+    const detail = await wkDetailFetch(id);
+    if (
+      byId('modalOverlay').hidden ||
+      requestId !== wkState.detailRequestId ||
+      !['works','sppd'].includes(state.currentPage)
+    ) return;
+    if (cached) {
+      // Sudah tampil dari memori: perbarui hanya bila ada perubahan dan
+      // pengguna belum mengubah apa pun di detail ini.
+      if (JSON.stringify(detail) === shownText) return;
+      if (!wkState.detail || !wkState.detail.work || wkState.detail.work.id !== id) return;
+      if (JSON.stringify(wkState.detail) !== shownText) return;
+      if (typeof tkSync !== 'undefined' && (tkSync.running || tkSync.queue.length)) return;
+      if (typeof tmDraftCount === 'function' && tmDraftCount(id)) return;
+      if (!byId('tkPanel') || byId('tmBaForm') || byId('tmSppdFormEl')) return;
+      const box = typeof tkModalScroller === 'function' ? tkModalScroller() : null;
+      const top = box ? box.scrollTop : 0;
+      wkState.detail = detail;
+      renderWKDetail(detail);
+      if (box) box.scrollTop = top;
+      return;
+    }
+    wkState.detail = detail;
+    renderWKDetail(detail);
+  } catch (error) {
+    if (
+      cached ||
+      byId('modalOverlay').hidden ||
+      requestId !== wkState.detailRequestId
+    ) return;
+    byId('modalBody').innerHTML = `
+      <p class="wk-error">
+        ${escapeHtml(error.message)}
+      </p>
+    `;
+  }
 }
 
 
@@ -14598,6 +14798,7 @@ function wkDetailField(label,value) {
 
 
 function renderWKDetail(detail) {
+  wkDetailRemember(detail);
 
   const w = detail.work;
 
@@ -14717,6 +14918,73 @@ function renderWKDetail(detail) {
       </div>
 
 
+      <!-- WORK STATUS ACTIONS -->
+
+      <div class="wk-detail-actions">
+
+        ${w.status === 'Planned'
+
+          ? actionButton(
+
+              'start',
+
+              'Mulai Pekerjaan',
+
+              'play'
+
+            )
+
+          : ''}
+
+
+        ${w.status === 'On Progress'
+
+          ? actionButton(
+
+              'hold',
+
+              'Tunda',
+
+              'pause'
+
+            )
+
+          : ''}
+
+
+        ${w.status === 'On Hold'
+
+          ? actionButton(
+
+              'resume',
+
+              'Jadwalkan Ulang',
+
+              'play'
+
+            )
+
+          : ''}
+
+      </div>
+
+
+      <!-- WORK ORDER TIM, WP & BERITA ACARA -->
+
+      ${tmTaskLocked(w) ? tmDetailSection(detail) : ''}
+
+      <!-- TASK & CHECKLIST ENGINE -->
+
+      ${renderTKPanel(detail)}
+
+
+      <!-- INFO PEKERJAAN (bisa dilipat agar checklist cepat dijangkau) -->
+      <details class="wk-info-fold" data-wk-info ${wkState.infoOpen ? 'open' : ''}>
+        <summary>
+          <span>Info Pekerjaan</span>
+          <small>${escapeHtml([w.location, wkDisplayDate(w.startDate || w.plannedDate)].filter(v => v && v !== '—').join(' · '))}</small>
+        </summary>
+        <div class="wk-info-body">
       <!-- DATE SUMMARY -->
 
       <div class="wk-detail-grid">
@@ -14808,65 +15076,11 @@ function renderWKDetail(detail) {
       </div>
 
 
+        </div>
+      </details>
       <!-- WORK ORDER TIM, WP & BERITA ACARA -->
 
-      ${tmDetailSection(detail)}
-
-      <!-- WORK STATUS ACTIONS -->
-
-      <div class="wk-detail-actions">
-
-        ${w.status === 'Planned'
-
-          ? actionButton(
-
-              'start',
-
-              'Mulai Pekerjaan',
-
-              'play'
-
-            )
-
-          : ''}
-
-
-        ${w.status === 'On Progress'
-
-          ? actionButton(
-
-              'hold',
-
-              'Tunda',
-
-              'pause'
-
-            )
-
-          : ''}
-
-
-        ${w.status === 'On Hold'
-
-          ? actionButton(
-
-              'resume',
-
-              'Jadwalkan Ulang',
-
-              'play'
-
-            )
-
-          : ''}
-
-      </div>
-
-
-      <!-- TASK & CHECKLIST ENGINE -->
-
-      ${renderTKPanel(detail)}
-
+      ${tmTaskLocked(w) ? '' : tmDetailSection(detail)}
 
       <!-- ADDITIONAL WORK ACTIONS -->
 
@@ -14997,6 +15211,21 @@ function wkConfirm(id, action) {
 /* ==========================================
    CLICK EVENTS
 ========================================== */
+
+/* Ketuk kartu pekerjaan (di luar tombol) untuk membuka detail. */
+document.addEventListener('click', event => {
+  if (!['works','sppd'].includes(state.currentPage) || wkState.loading) return;
+  if (event.target.closest('button, a, input, select, label, textarea, summary, [data-wk], [data-tm-act]')) return;
+  const card = event.target.closest('[data-wk-open]');
+  if (!card || (window.getSelection && String(window.getSelection()).length)) return;
+  openWKDetail(card.dataset.wkOpen);
+});
+
+document.addEventListener('toggle', event => {
+  if (event.target && event.target.matches && event.target.matches('[data-wk-info]')) {
+    wkState.infoOpen = event.target.open;
+  }
+}, true);
 
 document.addEventListener('click', event => {
 
@@ -17125,7 +17354,10 @@ async function tkRunQueue() {
 
     try {
 
-      const result = await callServer('mutateWorkTask', payload);
+      // Masih ada perubahan antre: data halaman cukup dibawa oleh simpan terakhir.
+      const result = tkSync.queue.length
+        ? await callServerNoFollow('mutateWorkTask', payload)
+        : await callServer('mutateWorkTask', payload);
 
       if (result.warning) showToast(result.warning, 'error');
 
@@ -17812,6 +18044,31 @@ document.addEventListener('submit', async event => {
     .wk-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .tm-sppd-item { flex-direction: column; align-items: flex-start; }
   }
+  /* HP: ringkasan angka cukup satu baris agar daftar langsung terlihat. */
+  @media (max-width: 600px) {
+    .wk-summary, .rm-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
+    .wk-summary-card, .rm-summary-card { display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 2px; padding: 8px 4px; min-height: 0; text-align: center; }
+    .wk-summary-card > svg, .wk-summary-card > i, .rm-summary-card > svg, .rm-summary-card > i { display: none; }
+    .wk-summary-card strong, .rm-summary-card strong { font-size: 18px; line-height: 1.1; margin: 0; }
+    .wk-summary-card small, .rm-summary-card small { font-size: 10.5px; line-height: 1.2; max-width: 100%; overflow-wrap: anywhere; }
+    .tm-summary-btn { text-align: center; }
+  }
+  .rm-check-btn { white-space: nowrap; }
+  .db-rm-done { flex: 0 0 auto; min-height: 34px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+  .reminder-item .reminder-detail { min-width: 0; flex: 1; }
+  /* Form pekerjaan: kotak tim kosong (Pribadi) tidak ditampilkan. */
+  #tmForm:not(:has(> :not([hidden], input[type="hidden"]))) { display: none; }
+  /* Detail pekerjaan: info ringkas bisa dilipat. */
+  .wk-info-fold { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+  .wk-info-fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 12px 14px; font-weight: 700; }
+  .wk-info-fold > summary::-webkit-details-marker { display: none; }
+  .wk-info-fold > summary small { font-weight: 500; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wk-info-fold > summary::after { content: '\25BE'; color: var(--text-secondary); transition: transform .15s; }
+  .wk-info-fold[open] > summary::after { transform: rotate(180deg); }
+  .wk-info-fold > .wk-info-body { display: grid; gap: 14px; padding: 0 14px 14px; }
+  .wk-card[data-wk-open] { cursor: pointer; }
 </style>
 
 <script>
@@ -18678,6 +18935,7 @@ function tmDetailSection(detail) {
 
     </div>
 
+    ${w.noWp && !w.wp && !(tmDrafts.get(w.id) || {}).wp ? '' : `
     <div class="tm-box">
 
             <h3>Dokumen WP/WO (Working Permit / Work Order)</h3>
@@ -18741,6 +18999,7 @@ function tmDetailSection(detail) {
       `}
 
     </div>
+    `}
 
                 ${tmDocsBox(w)}
 
@@ -21295,7 +21554,7 @@ function renderRMPage() {
 
   const cards = [
 
-    ['Reminder Aktif', s.active, 'bell-ring', 'var(--reminder)'],
+    ['Aktif', s.active, 'bell-ring', 'var(--reminder)'],
 
     ['Belum Selesai', s.pending, 'clock', 'var(--on-progress)'],
 
