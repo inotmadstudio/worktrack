@@ -3509,6 +3509,16 @@
     color: #6D28D9;
   }
 
+  .tk-kind-plan {
+    background: #E0F2FE;
+    color: #0369A1;
+  }
+
+  .tk-kind-late {
+    background: #FEE2E2;
+    color: #B91C1C;
+  }
+
 
   /* TASK GROUPS */
 
@@ -16581,6 +16591,8 @@ function renderTKCard(task, detail) {
 
             ${tkKindBadge(task.kind)}
 
+            ${task.checked ? '' : tkPlanBadge(task)}
+
             ${task.system ? `
 
               <span class="tk-system">
@@ -16904,6 +16916,43 @@ function tkKindField(value = '', disabled = false) {
 }
 
 
+/* Tanggal rencana (Lapangan) / tenggat (Administrasi), opsional. */
+function tkPlanField(value = '') {
+
+  return `
+    <div>
+      <label class="wt-label" for="tkTaskPlan">Tanggal Rencana / Tenggat <span class="text-secondary">(opsional)</span></label>
+      <input class="wt-input" type="date" id="tkTaskPlan" name="planDate" value="${escapeHtml(value || '')}">
+      <small class="text-secondary">Lapangan: hari task dikerjakan di lokasi (kosong = tanggal pekerjaan). Lewat tanggal dan belum selesai,
+        task tampil merah "Terlambat" dan ikut muncul di hari ini pada Kalender. Administrasi: tenggat, task tampil di panel Belum selesai.</small>
+    </div>
+  `;
+
+}
+
+
+function tkTodayIso() {
+
+  const d = new Date();
+
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+}
+
+
+function tkPlanBadge(task) {
+
+  if (!task || !task.planDate || task.system) return '';
+
+  const late = task.planDate < tkTodayIso();
+
+  const label = task.kind === 'Administrasi' ? 'Tenggat' : 'Rencana';
+
+  return `<span class="tk-kind ${late ? 'tk-kind-late' : 'tk-kind-plan'}"><i data-lucide="${late ? 'alarm-clock' : 'calendar'}"></i>${late ? 'Terlambat · ' : ''}${label} ${escapeHtml(tkIsoToDisplay(task.planDate))}</span>`;
+
+}
+
+
 function tkKindBadge(kind) {
 
   if (kind === 'Lapangan') {
@@ -16989,6 +17038,8 @@ function openTKAddForm() {
 
 
       ${tkKindField('')}
+
+      ${tkPlanField('')}
 
 
       ${tkReopenField(
@@ -17091,7 +17142,7 @@ function openTKEditForm(id) {
       </div>
 
 
-      ${task.system ? '' : tkKindField(task.kind || '')}
+      ${task.system ? '' : tkKindField(task.kind || '') + tkPlanField(task.planDate || '')}
 
 
       ${tkFormActions('Simpan Perubahan')}
@@ -17682,6 +17733,12 @@ function tkApplyLocal(payload) {
 
     if (!task.system && payload.kind !== undefined) {
       task.kind = ['Lapangan', 'Administrasi'].includes(payload.kind) ? payload.kind : '';
+    }
+
+    if (!task.system && payload.planDate !== undefined) {
+      const plan = String(payload.planDate || '');
+      if (plan && !/^\d{4}-\d{2}-\d{2}$/.test(plan)) return false;
+      task.planDate = plan;
     }
 
     return true;
@@ -26307,7 +26364,37 @@ document.addEventListener('submit', event => {
   .cl-chip.rm { background: var(--reminder); }
   .cl-chip.rm.done { opacity: .55; text-decoration: line-through; }
   .cl-chip.cancel { opacity: .5; text-decoration: line-through; }
+  .cl-chip.tk { border-left: 3px solid rgba(255,255,255,.75); }
+  .cl-chip.tk.done { opacity: .55; text-decoration: line-through; }
+  .cl-chip.late { background: #DC2626 !important; }
+  .cl-chip.late.origin { background: transparent !important; color: #DC2626; border: 1px dashed #DC2626; }
   .cl-more { font-size: 11px; color: var(--text-secondary); }
+  .cl-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
+  .cl-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .cl-side h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+  .cl-side h3 svg { width: 16px; height: 16px; }
+  .cl-side .cl-sub { font-size: 12px; color: var(--text-secondary); margin: 0 0 10px; }
+  .cl-od { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
+  .cl-od:first-of-type { border-top: 0; }
+  .cl-od b { color: #DC2626; white-space: nowrap; }
+  .cl-od small { display: block; color: var(--text-secondary); }
+  .cl-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; margin-right: 4px; }
+  .cl-badge.late { background: #FEE2E2; color: #B91C1C; }
+  .cl-badge.carry { background: #FFEDD5; color: #C2410C; }
+  .cl-badge.plan { background: #E0F2FE; color: #0369A1; }
+  .cl-badge.hold { background: #F1F5F9; color: #475569; }
+  .cl-badge.ok { background: #DCFCE7; color: #15803D; }
+  .cl-task { display: flex; gap: 8px; align-items: flex-start; padding: 9px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--surface); margin-bottom: 8px; cursor: pointer; }
+  .cl-task:hover { border-color: var(--primary-light); }
+  .cl-task.late { border-color: #FCA5A5; background: #FEF2F2; }
+  .cl-task > div { flex: 1; min-width: 0; }
+  .cl-task strong { display: block; font-size: 13px; }
+  .cl-task small { display: block; color: var(--text-secondary); font-size: 12px; }
+  .cl-resched { flex: none; font-size: 12px; padding: 4px 8px; }
+  @media (max-width: 1000px) {
+    .cl-layout { grid-template-columns: minmax(0, 1fr); }
+  }
   .cl-legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 10px 0; }
   .cl-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: middle; }
   .cl-agenda { margin-top: 16px; }
@@ -26449,6 +26536,8 @@ function renderCalendarPage() {
 
   byId('mainContent').innerHTML = `
     ${pageHeader(info.title, info.description, false)}
+    <div class="cl-layout">
+    <div class="cl-main">
     <div class="wt-card" style="margin-bottom:14px">
       <div class="cl-toolbar">
         <div class="cl-nav">
@@ -26462,11 +26551,16 @@ function renderCalendarPage() {
       <div class="cl-legend">
         <span><i style="background:var(--primary)"></i>Pekerjaan (warna kategori)</span>
         <span><i style="background:var(--reminder)"></i>Reminder</span>
+        <span><i style="background:#0F766E;border-left:3px solid #99F6E4"></i>Task Lapangan</span>
+        <span><i style="background:#DC2626"></i>Terlambat (carry over ke hari ini)</span>
         <span><i style="background:var(--text-secondary)"></i>Dicoret = dibatalkan / selesai</span>
       </div>
       <div id="clBody"><div class="empty-state"><div class="spinner"></div><p>Memuat kalender...</p></div></div>
     </div>
     <div id="clAgenda" class="cl-agenda"></div>
+    </div>
+    <aside id="clSide" class="cl-side"></aside>
+    </div>
   `;
 
   refreshIcons();
@@ -26523,7 +26617,44 @@ function clItemsOn(day) {
 
   const reminders = data.reminders.filter(r => r.date === day);
 
-  return { works: works, reminders: reminders };
+  const tasks = (data.fieldTasks || []).filter(t => clTaskOn(t, day, data.today));
+
+  return { works: works, reminders: reminders, tasks: tasks };
+
+}
+
+
+/* Task Lapangan: selesai = tanggal selesai; terlambat = tanggal rencana + hari ini (carry over). */
+function clTaskOn(t, day, today) {
+
+  if (t.done) return t.doneDate === day;
+
+  if (t.overdue) return t.plan === day || day === today;
+
+  return t.plan === day;
+
+}
+
+
+/* Posisi task pada hari tertentu: 'carry' (di hari ini), 'origin' (tanggal rencana yang lewat) atau ''. */
+function clTaskMode(t, day) {
+
+  if (t.done || !t.overdue) return '';
+
+  return day === clState.data.today ? 'carry' : 'origin';
+
+}
+
+
+function clTaskChip(t, day) {
+
+  const mode = clTaskMode(t, day);
+
+  const cls = ['cl-chip', 'tk', t.done ? 'done' : '', mode ? 'late' : '', mode === 'origin' ? 'origin' : ''].join(' ');
+
+  const prefix = mode === 'carry' ? '↻ ' : mode === 'origin' ? '! ' : '';
+
+  return `<span class="${cls}" style="background:${escapeHtml(t.color)}" title="${escapeHtml(t.workName)}">${prefix}${escapeHtml(t.name)}</span>`;
 
 }
 
@@ -26556,8 +26687,12 @@ function renderCalendarGrid() {
 
     const items = clItemsOn(k);
 
+    const late = items.tasks.filter(t => clTaskMode(t, k));
+
     const chips = [
+      ...late.map(t => clTaskChip(t, k)),
       ...items.reminders.map(r => `<span class="cl-chip rm ${r.done ? 'done' : ''}">${r.time ? escapeHtml(r.time) + ' ' : ''}${escapeHtml(r.name)}</span>`),
+      ...items.tasks.filter(t => !clTaskMode(t, k)).map(t => clTaskChip(t, k)),
       ...items.works.map(w => `<span class="cl-chip ${w.status === 'Cancelled' ? 'cancel' : ''}" style="background:${escapeHtml(w.color)}">${escapeHtml(w.name)}</span>`)
     ];
 
@@ -26581,6 +26716,8 @@ function renderCalendarGrid() {
 
   renderCalendarAgenda();
 
+  renderCalendarSide();
+
 }
 
 
@@ -26592,7 +26729,7 @@ function renderCalendarAgenda() {
 
   const data = clState.data;
 
-  let title, works, reminders;
+  let title, works, reminders, tasks;
 
   if (clState.selected) {
 
@@ -26604,6 +26741,8 @@ function renderCalendarAgenda() {
 
     reminders = items.reminders;
 
+    tasks = items.tasks;
+
   } else {
 
     title = 'Semua agenda ' + MONTHS[data.month - 1] + ' ' + data.year;
@@ -26612,7 +26751,14 @@ function renderCalendarAgenda() {
 
     reminders = [];
 
+    tasks = data.fieldTasks || [];
+
   }
+
+  // Terlambat dulu, lalu sesuai tanggal.
+  tasks = tasks.slice().sort((a, b) => (b.overdue - a.overdue) || a.plan.localeCompare(b.plan));
+
+  const taskItems = tasks.map(t => clTaskItem(t)).join('');
 
   const workItems = works.map(w => `
     <button type="button" class="cl-item" data-cl-work="${escapeHtml(w.id)}">
@@ -26649,11 +26795,179 @@ function renderCalendarAgenda() {
         <h3 style="margin:0">${escapeHtml(title)}</h3>
         ${clState.selected ? '<button type="button" class="wt-btn wt-btn-outline" data-cl-act="all">Lihat semua bulan ini</button>' : ''}
       </div>
-      ${reminderItems + workItems || '<p class="text-secondary" style="margin:0">Tidak ada agenda.</p>'}
+      ${taskItems + reminderItems + workItems || '<p class="text-secondary" style="margin:0">Tidak ada agenda.</p>'}
     </div>
   `;
 
   refreshIcons();
+
+}
+
+
+/* ---------- TASK & PANEL SAMPING ---------- */
+
+function clDaysLate(from, today) {
+
+  const a = new Date(from + 'T00:00:00'), b = new Date(today + 'T00:00:00');
+
+  return Math.max(0, Math.round((b - a) / 86400000));
+
+}
+
+
+function clTaskBadges(t) {
+
+  const today = clState.data.today;
+
+  if (t.done) return `<span class="cl-badge ok">Selesai ${escapeHtml(wkDisplayDate(t.doneDate))}</span>`;
+
+  if (t.hold) return '<span class="cl-badge hold">Pekerjaan ditunda</span>';
+
+  const label = t.kind === 'Administrasi' ? 'tenggat' : 'rencana';
+
+  if (t.overdue) {
+    const late = clDaysLate(t.plan, today);
+    return `<span class="cl-badge late">Terlambat ${late} hari</span>` +
+      (t.kind === 'Lapangan' ? '<span class="cl-badge carry">Carry over</span>' : '') +
+      `<small>${label} ${escapeHtml(wkDisplayDate(t.plan))}</small>`;
+  }
+
+  if (t.plan) return `<span class="cl-badge plan">${label === 'tenggat' ? 'Tenggat' : 'Rencana'} ${escapeHtml(wkDisplayDate(t.plan))}</span>`;
+
+  return '';
+
+}
+
+
+function clTaskItem(t, compact) {
+
+  const canMove = !t.done && !t.hold;
+
+  const button = canMove ? `<button type="button" class="wt-btn wt-btn-outline cl-resched" data-cl-resched="${escapeHtml(t.id)}">${
+    t.kind === 'Administrasi' && !t.plan ? 'Atur tenggat' : 'Jadwalkan ulang'}</button>` : '';
+
+  const sub = [
+    t.workName,
+    t.type === 'Tim' ? 'Tim' : '',
+    t.location,
+    t.people.length ? t.people.join(', ') : ''
+  ].filter(Boolean).map(escapeHtml).join(' · ');
+
+  const since = compact && t.kind === 'Administrasi'
+    ? `<small>Dibuat ${escapeHtml(wkDisplayDate(t.created))} · ${clDaysLate(t.created, clState.data.today)} hari belum selesai</small>`
+    : '';
+
+  return `
+    <div class="cl-task ${t.overdue ? 'late' : ''}" role="button" tabindex="0" data-cl-work="${escapeHtml(t.workId)}">
+      <span class="cl-bar" style="background:${escapeHtml(t.color)}"></span>
+      <div>
+        <strong>${escapeHtml(t.name)}</strong>
+        <small>${t.kind === 'Lapangan' ? 'Task Lapangan' : 'Task Administrasi'} · ${sub}</small>
+        ${since}
+        <div style="margin-top:3px">${clTaskBadges(t)}</div>
+        ${compact && button ? `<div style="margin-top:6px">${button}</div>` : ''}
+      </div>
+      ${compact ? '' : button}
+    </div>
+  `;
+
+}
+
+
+function renderCalendarSide() {
+
+  const box = byId('clSide');
+
+  const data = clState.data;
+
+  if (!box || !data) return;
+
+  const overdue = data.overdue || [];
+
+  const backlog = data.backlog || [];
+
+  const summary = overdue.length ? `
+    <div class="wt-card">
+      <h3><i data-lucide="alarm-clock"></i>Terlambat hari ini</h3>
+      <p class="cl-sub">Jumlah task belum selesai yang sudah lewat tanggal rencana / tenggat, per pegawai.</p>
+      ${overdue.map(p => `
+        <div class="cl-od">
+          <span>${escapeHtml(p.name)}
+            <small>${[p.field ? p.field + ' Lapangan' : '', p.admin ? p.admin + ' Administrasi' : ''].filter(Boolean).join(' · ')}</small>
+          </span>
+          <b>${p.total} task</b>
+        </div>
+      `).join('')}
+    </div>
+  ` : `
+    <div class="wt-card">
+      <h3><i data-lucide="circle-check"></i>Tidak ada task terlambat</h3>
+      <p class="cl-sub" style="margin:0">Semua task Lapangan dan Administrasi masih sesuai jadwal.</p>
+    </div>
+  `;
+
+  box.innerHTML = `
+    ${summary}
+    <div class="wt-card">
+      <h3><i data-lucide="file-text"></i>Belum selesai</h3>
+      <p class="cl-sub">Task Administrasi yang belum selesai, dari yang paling lama.${data.backlogTotal > backlog.length
+        ? ' Menampilkan ' + backlog.length + ' dari ' + data.backlogTotal + '.' : ''}</p>
+      ${backlog.map(t => clTaskItem(t, true)).join('') ||
+        '<p class="text-secondary" style="margin:0">Tidak ada task administrasi yang tertunda.</p>'}
+    </div>
+  `;
+
+  refreshIcons();
+
+}
+
+
+function clFindTask(id) {
+
+  const data = clState.data;
+
+  return data && [...(data.fieldTasks || []), ...(data.backlog || [])].find(t => t.id === id);
+
+}
+
+
+function clOpenReschedule(id) {
+
+  const t = clFindTask(id);
+
+  if (!t) return;
+
+  const today = clState.data.today;
+
+  const admin = t.kind === 'Administrasi';
+
+  const value = t.plan && t.plan >= today ? t.plan : today;
+
+  wkOpenModal(admin ? 'Atur Tenggat Task' : 'Jadwalkan Ulang Task', `
+    <form id="clReschedForm" class="tk-form">
+      <input type="hidden" name="taskId" value="${escapeHtml(t.id)}">
+      <input type="hidden" name="workId" value="${escapeHtml(t.workId)}">
+      <div class="tk-info">
+        <strong>${escapeHtml(t.name)}</strong><br>
+        ${escapeHtml(t.workName)}${t.plan ? ' · ' + (admin ? 'tenggat' : 'rencana') + ' sekarang ' + escapeHtml(wkDisplayDate(t.plan)) : ''}
+      </div>
+      <div>
+        <label class="wt-label" for="clReschedDate">${admin ? 'Tenggat baru' : 'Tanggal baru'}</label>
+        <input class="wt-input" type="date" id="clReschedDate" name="date" min="${escapeHtml(today)}" value="${escapeHtml(value)}" ${admin ? '' : 'required'}>
+        ${admin ? '<small class="text-secondary">Kosongkan untuk menghapus tenggat.</small>' : ''}
+      </div>
+      <div class="cl-quick" style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="wt-btn wt-btn-outline" data-cl-quick="0">Hari ini</button>
+        <button type="button" class="wt-btn wt-btn-outline" data-cl-quick="1">Besok</button>
+        <button type="button" class="wt-btn wt-btn-outline" data-cl-quick="7">Minggu depan</button>
+      </div>
+      <div id="clReschedError" class="tk-error" role="alert"></div>
+      <div class="tk-form-actions">
+        <button type="button" class="wt-btn wt-btn-outline" data-cl-close>Batal</button>
+        <button type="submit" class="wt-btn wt-btn-primary">Simpan Jadwal</button>
+      </div>
+    </form>
+  `);
 
 }
 
@@ -26828,6 +27142,21 @@ document.addEventListener('click', event => {
 
   if (!['calendar', 'history'].includes(state.currentPage)) return;
 
+  const resched = event.target.closest('[data-cl-resched]');
+
+  if (resched) { clOpenReschedule(resched.dataset.clResched); return; }
+
+  const quick = event.target.closest('[data-cl-quick]');
+
+  if (quick) {
+    const d = new Date(clState.data.today + 'T00:00:00');
+    d.setDate(d.getDate() + Number(quick.dataset.clQuick));
+    byId('clReschedDate').value = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    return;
+  }
+
+  if (event.target.closest('[data-cl-close]')) { closeModal(); return; }
+
   const work = event.target.closest('[data-cl-work]');
 
   if (work) { clOpenWork(work.dataset.clWork); return; }
@@ -26914,6 +27243,56 @@ document.addEventListener('change', event => {
     if (field === 'unit') hsState.divisi = 'all';
 
     loadHistory();
+
+  }
+
+});
+
+
+document.addEventListener('keydown', event => {
+
+  if (state.currentPage !== 'calendar' || (event.key !== 'Enter' && event.key !== ' ')) return;
+
+  const item = event.target.closest && event.target.closest('.cl-task[data-cl-work]');
+
+  if (item && event.target === item) { event.preventDefault(); clOpenWork(item.dataset.clWork); }
+
+});
+
+
+document.addEventListener('submit', async event => {
+
+  const form = event.target;
+
+  if (state.currentPage !== 'calendar' || form.id !== 'clReschedForm') return;
+
+  event.preventDefault();
+
+  const submit = form.querySelector('[type="submit"]');
+
+  const payload = Object.fromEntries(new FormData(form).entries());
+
+  submit.disabled = true;
+
+  submit.textContent = 'Menyimpan...';
+
+  try {
+
+    const result = await callServer('rescheduleTask', payload);
+
+    closeModal();
+
+    showToast(result.message);
+
+    loadCalendar();
+
+  } catch (error) {
+
+    byId('clReschedError').textContent = error.message;
+
+    submit.disabled = false;
+
+    submit.textContent = 'Simpan Jadwal';
 
   }
 
