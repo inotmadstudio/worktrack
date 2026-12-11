@@ -13826,10 +13826,10 @@ function openWKForm(id = '', copyId = '') {
           <div class="wk-loc-new" hidden>
 
             <input class="wt-input" name="newLocation" maxlength="150"
-              placeholder="Nama lokasi lain (mis. Rumah, Kantor Vendor)">
+              placeholder="Ketik nama lokasi (mis. Tower T.40 Kalibakal, Kantor Vendor)">
 
             <p class="text-small text-secondary">
-              Disimpan sebagai Lokasi Pribadi (unit Pribadi), hanya terlihat oleh Anda.
+              Lokasi ketikan disimpan di daftar lokasi pribadi Anda (tidak masuk master Lokasi Tim) dan bisa dipilih lagi nanti.
             </p>
 
           </div>
@@ -14533,9 +14533,10 @@ function wkRenderLocOptions(form) {
     return `<optgroup label="${escapeHtml(label)}">${rows.map(option).join('')}</optgroup>`;
   }).join('');
 
+  // Lokasi bisa diketik sendiri (pribadi maupun tim).
   select.innerHTML = wkOption('', list.length || !(unit || query) ? 'Tanpa Lokasi' : 'Tanpa Lokasi (tidak ada yang cocok)', '') +
-    groups +
-    (team ? '' : '<option value="__new__">+ Lokasi lain (pribadi)...</option>');
+    '<option value="__new__">✎ Ketik lokasi sendiri...</option>' +
+    groups;
 
   select.value = Array.from(select.options).some(item => item.value === current) ? current : '';
 
@@ -14561,6 +14562,9 @@ function wkToggleNewLocation(form) {
   if (input) {
     input.required = show;
     input.disabled = !show;
+    // Teks pencarian dipakai sebagai nama lokasi bila belum diisi.
+    const search = form.querySelector('[name="wkLocSearch"]');
+    if (show && !input.value && search && search.value.trim()) input.value = search.value.trim();
     if (show && document.activeElement === select) setTimeout(() => input.focus(), 0);
   }
 
