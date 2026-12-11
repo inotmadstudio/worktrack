@@ -12895,7 +12895,7 @@ function renderWKPage() {
               .filter(item => f.type !== 'Tim' || !!item.wo)
               .map(item =>
 
-              wkOption(item.id,item.name + (item.wo ? ' (WO Tim)' : ''),f.category)
+              wkOption(item.id,item.name,f.category)
 
             ).join('')}
 
@@ -13747,7 +13747,7 @@ function openWKForm(id = '', copyId = '') {
 
                 item.id,
 
-                item.name + (item.wo ? ' (WO Tim)' : '') + (item.active ? '' : ' (Nonaktif)'),
+                item.name + (item.active ? '' : ' (Nonaktif)'),
 
                 work.categoryId
 
