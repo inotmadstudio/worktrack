@@ -16199,7 +16199,10 @@ function renderTKPanel(detail) {
   // Manager/rekan satu unit hanya melihat.
   const onHold = work.status === 'On Hold';
 
-  const canTask = tmAccess(work).task && !onHold;
+  // Pekerjaan Selesai yang dikunci: semua tombol ubah disembunyikan, cukup "Buka Kunci".
+  const canTask = tmAccess(work).task && !onHold && !work.locked;
+
+  const done = work.status === 'Completed';
 
   return `
 
@@ -16243,12 +16246,14 @@ function renderTKPanel(detail) {
       ${!canTask && !onHold ? `
         <div class="tk-info">
                     ${work.locked
-            ? 'Pekerjaan sudah dikunci oleh pembuat (Pekerjaan Selesai). Hanya task SPPD masing-masing personil yang bisa diubah.'
+            ? 'Pekerjaan sudah dikunci (Pekerjaan Selesai).' + (tmAccess(work).owner
+              ? ' Tekan Buka Kunci di atas bila perlu mengubah task.'
+              : ' Hanya task SPPD masing-masing personil yang bisa diubah.')
             : 'Mode lihat saja. Checklist dikelola oleh pembuat dan personil tim.'}
         </div>
       ` : ''}
 
-      ${!cancelled && canTask ? `
+      ${!cancelled && canTask && !done ? `
 
         <div class="tk-add-actions">
 
@@ -16444,7 +16449,11 @@ function renderTKCard(task, detail) {
 
   const closed = work.status === 'Cancelled' ||
     work.status === 'On Hold' ||
+    work.locked ||
     !tmAccess(work).task;
+
+  // Pekerjaan Selesai: cukup centang (batalkan) & edit; urutan, hapus & tanggal disembunyikan.
+  const finished = work.status === 'Completed';
 
     const planned = work.status === 'Planned' ||
     tmTaskLocked(work);
@@ -16605,7 +16614,7 @@ function renderTKCard(task, detail) {
         <div class="tk-tools">
 
 
-          ${noCheck ? '' : `<button type="button"
+          ${noCheck || finished ? '' : `<button type="button"
 
             class="icon-button"
 
@@ -16645,7 +16654,7 @@ function renderTKCard(task, detail) {
           </button>
 
 
-          ${!task.system ? `
+          ${!task.system && !finished ? `
 
             <button type="button"
 
