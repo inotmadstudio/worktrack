@@ -3311,6 +3311,26 @@
 
   }
 
+
+  /* Tanda pekerjaan dikunci */
+  .wt-locked {
+    gap: 4px;
+    color: #0F766E;
+    background: rgba(15, 118, 110, 0.12);
+  }
+
+  .wt-locked svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .wk-badges {
+    display: inline-flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
 </style>
 
 
@@ -7036,7 +7056,7 @@ console.log('[WorkTrack] FormGuard loaded');
         )}
 
         ${statCard(
-          'Selesai', s.completed,
+          s.locked ? 'Selesai · ' + s.locked + ' dikunci' : 'Selesai', s.completed,
           'circle-check', '#16A34A'
         )}
 
@@ -12754,6 +12774,18 @@ function wkStatusBadge(status) {
 }
 
 
+/* Tanda pekerjaan selesai yang sudah dikunci. */
+function wkLockBadge(work) {
+
+  if (!work || !work.locked) return '';
+
+  const title = 'Pekerjaan dikunci' + (work.lockedBy ? ' oleh ' + work.lockedBy : '') + '. Buka kunci untuk mengubah.';
+
+  return `<span class="wt-badge wt-locked" title="${escapeHtml(title)}"><i data-lucide="lock"></i>Dikunci</span>`;
+
+}
+
+
 function wkDisplayDate(value) {
 
   if (!value) return '—';
@@ -13388,7 +13420,7 @@ function renderWKCard(work) {
 
       <div class="wk-progress-info">
 
-        ${wkStatusBadge(work.status)}
+        <span class="wk-badges">${wkStatusBadge(work.status)}${wkLockBadge(work)}</span>
 
         <strong>${work.progress}%</strong>
 
@@ -15140,6 +15172,8 @@ function renderWKDetail(detail) {
         <div class="wk-card-top">
 
           ${wkStatusBadge(w.status)}
+
+          ${wkLockBadge(w)}
 
           ${wkIsSppd(w)
 
