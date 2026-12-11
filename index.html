@@ -3484,6 +3484,31 @@
     height: 11px;
   }
 
+  .tk-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .tk-kind svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .tk-kind-field {
+    background: #CCFBF1;
+    color: #0F766E;
+  }
+
+  .tk-kind-admin {
+    background: #EDE9FE;
+    color: #6D28D9;
+  }
+
 
   /* TASK GROUPS */
 
@@ -7254,6 +7279,7 @@ console.log('[WorkTrack] FormGuard loaded');
 
         <p class="text-small text-secondary dash-load-note">
           <b>Fisik</b>: jumlah hari kerja di Work Order (Tim), dengan atau tanpa WP. Beberapa pekerjaan di hari yang sama dihitung 1 hari.
+          Pada Work Order (Tim tanpa WP) yang task-nya diberi jenis, task <b>Lapangan</b> dihitung Fisik pada hari task diselesaikan dan task <b>Administrasi</b> dihitung 1 pekerjaan Administrasi.
                     <b>Administrasi</b>: jumlah pekerjaan Program Divisi (Tim) dan Pekerjaan Tim (Manager). Pekerjaan pribadi dan Wellbeing Tim tidak dihitung.
           <b>Dinas Luar Unit</b>: jumlah hari dinas ber-SPPD, dari pekerjaan pribadi ber-SPPD yang disetujui atasan dan Work Order tim dengan centang SPPD.
         </p>
@@ -13653,6 +13679,8 @@ function openWKForm(id = '', copyId = '') {
 
   wkState.taskNotes = [];
 
+  wkState.taskKinds = [];
+
 
   wkOpenModal(
 
@@ -14179,6 +14207,7 @@ async function wkDuplicateFill(source) {
     if (tasks.length && !wkState.taskDraft.length) {
       wkState.taskDraft = tasks.map(task => task.name);
       wkState.taskNotes = tasks.map(task => task.note || '');
+      wkState.taskKinds = tasks.map(task => task.kind || '');
       renderWKTaskEditor();
     }
   } catch (error) {
@@ -14832,6 +14861,11 @@ function renderWKTaskEditor() {
           maxlength="2000"
 
           placeholder="Deskripsi task (apa yang dikerjakan)">${escapeHtml((wkState.taskNotes || [])[index] || '')}</textarea>
+
+        <select class="wt-input" data-wk-task-kind="${index}" aria-label="Jenis task">
+          ${[['', 'Jenis task: belum dipilih'], ['Lapangan', 'Pekerjaan Lapangan'], ['Administrasi', 'Pekerjaan Administrasi']]
+            .map(([value, label]) => `<option value="${value}" ${((wkState.taskKinds || [])[index] || '') === value ? 'selected' : ''}>${label}</option>`).join('')}
+        </select>
 
         </div>
 
@@ -15580,6 +15614,8 @@ document.addEventListener('click', event => {
 
       (wkState.taskNotes = wkState.taskNotes || [])[wkState.taskDraft.length - 1] = '';
 
+      (wkState.taskKinds = wkState.taskKinds || [])[wkState.taskDraft.length - 1] = '';
+
       renderWKTaskEditor();
 
       byId('wkTaskEditor').querySelector(
@@ -15612,6 +15648,10 @@ document.addEventListener('click', event => {
 
       [notes[from], notes[to]] = [notes[to] || '', notes[from] || ''];
 
+      const kinds = wkState.taskKinds = wkState.taskKinds || [];
+
+      [kinds[from], kinds[to]] = [kinds[to] || '', kinds[from] || ''];
+
       renderWKTaskEditor();
 
       byId('wkTaskEditor').querySelector('[data-wk="' + action + '"][data-index="' + to + '"]')?.focus();
@@ -15630,6 +15670,12 @@ document.addEventListener('click', event => {
       );
 
       (wkState.taskNotes = wkState.taskNotes || []).splice(
+
+        Number(button.dataset.index),1
+
+      );
+
+      (wkState.taskKinds = wkState.taskKinds || []).splice(
 
         Number(button.dataset.index),1
 
@@ -15669,6 +15715,17 @@ document.addEventListener('input', event => {
     wkState.search = target.value;
 
     renderWKList();
+
+  }
+
+
+    if (target.hasAttribute('data-wk-task-kind')) {
+
+    (wkState.taskKinds = wkState.taskKinds || [])[
+
+      Number(target.dataset.wkTaskKind)
+
+    ] = target.value;
 
   }
 
@@ -15817,6 +15874,7 @@ document.addEventListener('change', event => {
 
         (wkState.taskNotes = wkState.taskNotes || [])[wkState.taskDraft.length - 1] =
           (template.taskNotes || [])[tplIndex] || '';
+        (wkState.taskKinds = wkState.taskKinds || [])[wkState.taskDraft.length - 1] = '';
 
         existing.add(key);
 
@@ -15963,6 +16021,12 @@ document.addEventListener('submit', async event => {
           form.querySelectorAll('[data-wk-task-note]')
 
         ).map(input => input.value.trim());
+
+        payload.taskKinds = Array.from(
+
+          form.querySelectorAll('[data-wk-task-kind]')
+
+        ).map(input => input.value);
 
 
         result = await callServer(
@@ -16467,6 +16531,8 @@ function renderTKCard(task, detail) {
 
             <span>Task #${Number(task.order)}</span>
 
+            ${tkKindBadge(task.kind)}
+
             ${task.system ? `
 
               <span class="tk-system">
@@ -16769,6 +16835,43 @@ function tkReopenField(required) {
 
 
 /* ==========================================
+   JENIS TASK: LAPANGAN / ADMINISTRASI
+========================================== */
+
+function tkKindField(value = '', disabled = false) {
+
+  return `
+    <div>
+      <label class="wt-label" for="tkTaskKind">Jenis Task</label>
+      <select class="wt-input" id="tkTaskKind" name="kind" ${disabled ? 'disabled' : ''}>
+        <option value="" ${!value ? 'selected' : ''}>Belum dipilih</option>
+        <option value="Lapangan" ${value === 'Lapangan' ? 'selected' : ''}>Pekerjaan Lapangan (survei / di lokasi)</option>
+        <option value="Administrasi" ${value === 'Administrasi' ? 'selected' : ''}>Pekerjaan Administrasi</option>
+      </select>
+      <small class="text-secondary">Task Lapangan yang selesai memindahkan lokasi pegawai ke lokasi pekerjaan hari itu.
+        Di Work Order (Tim tanpa WP), Lapangan dihitung hari Fisik dan Administrasi dihitung pekerjaan Administrasi pada beban kerja.</small>
+    </div>
+  `;
+
+}
+
+
+function tkKindBadge(kind) {
+
+  if (kind === 'Lapangan') {
+    return '<span class="tk-kind tk-kind-field"><i data-lucide="map-pin"></i>Lapangan</span>';
+  }
+
+  if (kind === 'Administrasi') {
+    return '<span class="tk-kind tk-kind-admin"><i data-lucide="file-text"></i>Administrasi</span>';
+  }
+
+  return '';
+
+}
+
+
+/* ==========================================
    ADD TASK
 ========================================== */
 
@@ -16835,6 +16938,9 @@ function openTKAddForm() {
           placeholder="Jelaskan apa yang dikerjakan pada task ini..."></textarea>
 
       </div>
+
+
+      ${tkKindField('')}
 
 
       ${tkReopenField(
@@ -16935,6 +17041,9 @@ function openTKEditForm(id) {
           rows="5">${escapeHtml(task.note || '')}</textarea>
 
       </div>
+
+
+      ${task.system ? '' : tkKindField(task.kind || '')}
 
 
       ${tkFormActions('Simpan Perubahan')}
@@ -17522,6 +17631,10 @@ function tkApplyLocal(payload) {
     }
 
     task.note = String(payload.note || '');
+
+    if (!task.system && payload.kind !== undefined) {
+      task.kind = ['Lapangan', 'Administrasi'].includes(payload.kind) ? payload.kind : '';
+    }
 
     return true;
 
