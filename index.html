@@ -11117,7 +11117,7 @@ ${escapeHtml(item.description)}</textarea>
 
       </label>
 
-            ${!id ? `
+            ${!id || (!item.shared && !item.wo && mdState.data.canTeamLocation) ? `
 
         <div>
           <label class="wt-label">Jenis Kategori</label>
@@ -11129,7 +11129,7 @@ ${escapeHtml(item.description)}</textarea>
             ${mdState.data.canTeamLocation ? `
               <label class="wk-choice">
                 <input type="radio" name="woType" value="1">
-                <span>Pekerjaan Tim (perusahaan)</span>
+                <span>${id ? 'Jadikan Kategori Tim' : 'Pekerjaan Tim (perusahaan)'}</span>
               </label>
             ` : ''}
           </div>
@@ -11137,7 +11137,9 @@ ${escapeHtml(item.description)}</textarea>
 
         <p class="text-small text-secondary">
           ${mdState.data.canTeamLocation
-            ? 'Kategori Tim menunggu persetujuan minimal Administrator Unit sebelum dipakai. Kategori Pribadi langsung bisa dipakai.'
+            ? (id
+              ? 'Kategori ini akan dipakai bersama tim di perusahaan. Bila Anda bukan Administrator Unit, perlu persetujuan dulu sebelum bisa dipilih di Pekerjaan Tim.'
+              : 'Kategori Tim menunggu persetujuan minimal Administrator Unit sebelum dipakai. Kategori Pribadi langsung bisa dipakai.')
             : 'Kategori Tim diajukan oleh Leader atau Manager Unit. Anda dapat membuat Kategori Pribadi.'}
         </p>
 
